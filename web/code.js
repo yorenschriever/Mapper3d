@@ -1,4 +1,4 @@
-// Protocol v2 code, matching firmware/main/protocol.c.
+// Protocol v2 code, matching firmware/esp-idf/main/protocol.c.
 export const COLOR_COUNT = 5;
 export const FRAME_SLOTS = 28;
 export const INDEX_SYMBOLS = 10;

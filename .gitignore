@@ -2,6 +2,10 @@
 firmware/build
 firmware/managed_components
 firmware/sdkconfig.old
+firmware/esp-idf/build/
+firmware/esp-idf/managed_components/
+firmware/esp-idf/sdkconfig.old
+firmware/arduino/.pio/
 web/vendor/argus/
 web/vendor/opencv/
 node_modules/

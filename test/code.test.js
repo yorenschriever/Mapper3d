@@ -10,8 +10,8 @@ let directory, encoder;
 before(() => {
   directory = mkdtempSync(join(tmpdir(), "mapper3d-code-"));
   encoder = join(directory, "encode");
-  execFileSync("cc", ["-std=c11", "-Wall", "-Wextra", "-Werror", "-Ifirmware/main",
-    "test/encode.c", "firmware/main/protocol.c", "-o", encoder]);
+  execFileSync("cc", ["-std=c11", "-Wall", "-Wextra", "-Werror", "-Ifirmware/esp-idf/main",
+    "test/encode.c", "firmware/esp-idf/main/protocol.c", "-o", encoder]);
 });
 after(() => { if (directory) rmSync(directory, { recursive: true }); });
 

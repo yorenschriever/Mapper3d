@@ -6,11 +6,16 @@ its scale is arbitrary, and absolute accuracy has not been verified.
 
 ## Firmware
 
+The ESP-IDF and Arduino firmware projects are in separate folders.
+
+### ESP-IDF
+
 Use ESP-IDF 5.1 or newer in the 5.x series and a WS2812-compatible RGB strip.
 The component manager downloads Espressif's `led_strip` component during the
-build. From the `firmware` directory:
+build. From the project root:
 
 ```sh
+cd firmware/esp-idf
 idf.py set-target esp32
 idf.py menuconfig
 idf.py build flash monitor
@@ -20,14 +25,52 @@ In **Mapper3D beacon**, set the LED count, data GPIO, brightness and color
 order. The defaults are 100 LEDs on GPIO 18, brightness 32 and GRB order. The
 firmware sends the count alongside every zero-based ID; the browser needs no
 count entry or connection to the ESP32.
+The original ESP32 RMT backend has no DMA and can be sensitive to interrupt
+latency on long strips. It logs an error and stops if preparing and transmitting
+a frame exceeds the symbol period.
+
+### Arduino
+
+The Arduino sketch uses [FastLED](https://github.com/FastLED/FastLED), which
+supports a broad range of addressable LED chipsets and Arduino-compatible
+boards.
+
+#### Arduino IDE
+
+1. Install ESP32 board support by following
+   [Espressif's Arduino-ESP32 guide](https://docs.espressif.com/projects/arduino-esp32/en/latest/installing.html).
+2. In Arduino IDE, open **Sketch > Include Library > Manage Libraries**, search
+   for **FastLED**, and install it.
+3. Open
+   [`Mapper3dBeacon.ino`](firmware/arduino/Mapper3dBeacon/Mapper3dBeacon.ino).
+   Select your board and port under **Tools**, then click **Upload**.
+
+Set the LED count, data pin, brightness, chipset and color order at the top of
+the sketch. Defaults match the ESP-IDF firmware: 100 LEDs, GPIO 18, brightness
+32 and GRB. Both firmware projects send the count with each zero-based LED ID.
+
+After flashing, use the [Mapper3D web interface](#viewer) to scan with the
+camera or upload a recorded video. Run `npm run serve` from the project root
+and open the URL it prints; the camera menu contains **Upload video**.
+
+#### PlatformIO (optional)
+
+The same Arduino sketch can also be built with PlatformIO from the project root:
+
+```sh
+cd firmware/arduino
+pio run
+pio run --target upload
+pio device monitor
+```
+
+The default PlatformIO target is an ESP32 Dev Module. Set the appropriate
+PlatformIO board in `firmware/arduino/platformio.ini` for other boards.
 
 Use a suitable LED power supply, common ground and appropriate data-level
 shifting for the strip. A large strip needs proper power distribution. Do not
-power it directly from the ESP32. The original ESP32 RMT backend has no DMA
-and can be sensitive to interrupt latency on long strips. The firmware logs
-an error and stops if preparing and transmitting a frame exceeds the symbol
-period. Memory, signal integrity and timing at high LED counts still need
-hardware testing.
+power it directly from the board. Memory, signal integrity and timing at high
+LED counts still need hardware testing.
 
 ## Viewer
 
@@ -50,10 +93,11 @@ HTTP on localhost, use `npm run serve -- --http` and open
    two sample recordings; it can vary with the device and scene.
 3. **Model:** drag to rotate, pinch or wheel to zoom, shift-drag or use two
    fingers to pan, and tap a light to identify it. The menu toggles the string,
-   indices and camera path and exports JSON or a C++ header. The header has
-   `LED_POSITIONS[LED_COUNT]` of `{x, y, z}` floats by LED index, centered,
-   z up and scaled to the farthest light at distance 1; missing lights are
-   `NAN`. The string is leveled by its least-spread direction.
+   indices and camera path and exports JSON, a Hyperion `PixelMap`, or a
+   Pixelblaze coordinate array. Missing positions in the spatial exports are
+   interpolated by LED index. The model is centered, z up and scaled so the
+   farthest light is at distance 1; the string is leveled by its least-spread
+   direction.
 
 `viewer.html?model=<url>` opens a finished model directly. Scan errors show an
 explanation and expandable technical details.

@@ -3,6 +3,10 @@
 #include <stdbool.h>
 #include <stdint.h>
 
+#ifdef __cplusplus
+extern "C" {
+#endif
+
 #define MAPPER_PROTOCOL_VERSION 2
 #define MAPPER_MAX_LEDS 10000
 #define MAPPER_INDEX_SYMBOLS 10
@@ -19,3 +23,7 @@
  */
 bool mapper_encode(uint16_t index, uint16_t count, uint8_t words[MAPPER_CODE_WORDS]);
 uint8_t mapper_frame_symbol(const uint8_t words[MAPPER_CODE_WORDS], unsigned int position);
+
+#ifdef __cplusplus
+}
+#endif
