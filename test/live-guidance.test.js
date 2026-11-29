@@ -30,7 +30,7 @@ test("one complete cycle can decode the count across an arbitrary cycle boundary
     const tracks = Array.from({ length: 8 }, (_, id) => {
       const word = frameColors(id, 20);
       const samples = Array.from({ length: 102 }, (_, i) => {
-        const time = i * 1000 / 30, color = colors[word[Math.floor((time + phase) / 60) % word.length]];
+        const time = i * 1000 / 60, color = colors[word[Math.floor((time + phase) / 60) % word.length]];
         return { time, x: id * 20, y: 100, features: [...color, 0, ...color, ...color] };
       });
       return { id, samples, describedCount: samples.length };
@@ -260,7 +260,7 @@ test("full-sample verification can recover 50 live IDs when the full-track pass 
   const tracks = Array.from({ length: 50 }, (_, id) => {
     const word = frameColors(id, 50);
     return { id, samples: Array.from({ length: 300 }, (_, i) => {
-      const time = i * 33, color = colors[word[Math.floor(time / 60) % word.length]];
+      const time = i * 1000 / 60, color = colors[word[Math.floor(time / 60) % word.length]];
       return { time, x: id * 10, y: i, features: [...color, 0, ...color, ...color] };
     }) };
   });
@@ -294,7 +294,7 @@ test("live decoding counts unique IDs rather than duplicate tracklets", () => {
   const tracks = Array.from({ length: 8 }, (_, index) => {
     const word = frameColors(index, 20);
     return { samples: Array.from({ length: 300 }, (_, i) => {
-      const time = i * 33, color = colors[word[Math.floor(time / 60) % word.length]];
+      const time = i * 1000 / 60, color = colors[word[Math.floor(time / 60) % word.length]];
       return { time, x: index * 10, y: 100, features: [...color, 0, ...color, ...color] };
     }) };
   });
