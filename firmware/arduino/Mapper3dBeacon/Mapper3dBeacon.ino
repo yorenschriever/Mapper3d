@@ -12,7 +12,7 @@
 #endif
 
 #ifndef MAPPER_LED_BRIGHTNESS
-#define MAPPER_LED_BRIGHTNESS 32
+#define MAPPER_LED_BRIGHTNESS 128
 #endif
 
 #ifndef MAPPER_LED_TYPE
