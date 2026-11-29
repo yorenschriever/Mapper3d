@@ -8,9 +8,49 @@ const MAX_VIEW_FRAMES = 128;
 const OLD_VIEW_FRAMES = 32;
 const RECHECK_INTERVAL = 5 * GUIDANCE_CYCLE;
 
-/** Keeps bounded preview evidence; final processing still checks the full retained tracks. */
+function recordIdentified(history, count, { id, index, start, end }) {
+  if (!Number.isInteger(index) || index < 0 || index >= count) throw new RangeError("Invalid live decoded ID");
+  let state = history.get(count);
+  if (!state) history.set(count, state = { tracks: new Map(), ids: new Map() });
+  let tracks = state.tracks.get(id);
+  if (!tracks) state.tracks.set(id, tracks = new Map());
+  // A conflicting decode supersedes only the overlapping part of the earlier evidence.
+  for (const [other, ranges] of tracks) {
+    if (other === index) continue;
+    const remaining = [];
+    for (const range of ranges) {
+      if (range.end < start || range.start > end) remaining.push(range);
+      else {
+        if (range.start < start) remaining.push({ start: range.start, end: start });
+        if (range.end > end) remaining.push({ start: end, end: range.end });
+      }
+    }
+    if (remaining.length) tracks.set(other, remaining);
+    else {
+      tracks.delete(other);
+      const supporters = state.ids.get(other) - 1;
+      if (supporters) state.ids.set(other, supporters); else state.ids.delete(other);
+    }
+  }
+  let ranges = tracks.get(index);
+  if (!ranges) {
+    tracks.set(index, ranges = []);
+    state.ids.set(index, (state.ids.get(index) ?? 0) + 1);
+  }
+  ranges.push({ start, end });
+  ranges.sort((a, b) => a.start - b.start);
+  const merged = [];
+  for (const range of ranges) {
+    const last = merged.at(-1);
+    if (last && range.start <= last.end) last.end = Math.max(last.end, range.end);
+    else merged.push({ ...range });
+  }
+  tracks.set(index, merged);
+}
+
+/** Keeps bounded preview caches and decoded-interval history; final processing checks the full tracks. */
 export function createLiveAnalyzer({ decode = decodeTracks, decodeCached = decodeCalibratedTracks, findPair = findStartingPair, now = () => performance.now() } = {}) {
-  const known = new Map(), anchorTracks = new Map(), views = new Map();
+  const known = new Map(), anchorTracks = new Map(), views = new Map(), history = new Map();
   let count = null, startingPair = null, calibration = null, lastCalibrationAttempt = -Infinity;
   return ({ tracks, width, height, snapshotTime }) => {
     const changed = tracks.map((track, i) => ({ ...track, id: track.id ?? i }));
@@ -84,6 +124,7 @@ export function createLiveAnalyzer({ decode = decodeTracks, decodeCached = decod
         if (anchorTracks.get(previous.index)?.track.id === track.id) anchorTracks.delete(previous.index);
         invalidated = true;
       }
+      for (const observation of evidence) recordIdentified(history, count, observation);
       if (invalidated) { views.clear(); startingPair = null; }
     }
     for (const track of changed) {
@@ -129,7 +170,7 @@ export function createLiveAnalyzer({ decode = decodeTracks, decodeCached = decod
       }
     }
     const geometryMs = now() - startGeometry;
-    const identified = new Set([...known.values()].map(entry => entry.index)).size;
+    const identified = history.get(count)?.ids.size ?? 0;
     return {
       count: decoded.count || null, identified, viewpoint: !!startingPair, startingPair, snapshotTime,
       evidence,

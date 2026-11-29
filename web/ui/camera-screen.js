@@ -355,29 +355,23 @@ export function ExposureControl({ exposure, devices = [], selectedId = "", selec
     </div>`;
 }
 
-export function LiveGuidance({ live, fastMotion, motion, now = performance.now() }) {
+export function LiveGuidance({ live, fastMotion, motion }) {
   const guidance = guidanceMessage(live, fastMotion);
+  const complete = !!live?.count && live.identified >= live.count && !live.error;
   return html`
-    <div class="live-guidance">
-      <div class="live-instruction" role="status">${guidance.ready ? "✓ " : ""}${guidance.instruction}</div>
+    <div class="live-guidance ${complete ? "complete" : ""}">
+      <div class="live-instruction" role="status">${guidance.instruction}</div>
       ${guidance.detail && html`<div class="live-detail">${guidance.detail}</div>`}
+      ${live?.count && live.viewpoint && !live.error && html`<div class="live-detail">✓ Enough viewpoints for a 3D attempt</div>`}
       ${live?.count && html`
-        <div class="live-count">${live.identified} / ${live.count} lights identified (estimate)</div>
-        <div class="bar" role="progressbar" aria-label="Lights identified" aria-valuemin="0"
+        <div class="live-count">${live.identified} / ${live.count} lights identified so far (estimate)</div>
+        <div class="bar" role="progressbar" aria-label="Lights identified so far" aria-valuemin="0"
           aria-valuemax=${live.count} aria-valuenow=${Math.min(live.identified, live.count)}>
           <div class="bar-fill" style=${{ width: `${Math.min(100, 100 * live.identified / live.count)}%` }}></div>
         </div>
-        ${live.checkedAt != null && html`<div class="live-detail">Last checked ${Math.floor(Math.max(0, now - live.checkedAt) / 1000)} s ago.</div>`}
         ${live.estimateOutdated && html`<div class="live-detail">The last check could not update the estimate.</div>`}`}
       ${motion === "denied" && html`<div class="live-detail">Motion permission denied; visual guidance is active.</div>`}
       ${motion === "unavailable" && html`<div class="live-detail">Motion sensors unavailable; visual guidance is active.</div>`}
-      ${live?.metrics && html`<details class="live-detail">
-        <summary>Live check timings</summary>
-        <div>Prepare ${Math.round(live.metrics.prepareMs)} ms · send ${Math.round(live.metrics.postMs)} ms</div>
-        <div>Decode ${Math.round(live.metrics.decodeMs)} ms · viewpoints ${Math.round(live.metrics.geometryMs)} ms</div>
-        <div>Total ${Math.round(live.metrics.totalMs)} ms · ${live.metrics.pending} tracklets waiting</div>
-        <div>${live.metrics.tracks} tracklets checked · ${live.metrics.decoded} decoded · ${live.metrics.anchors} calibration anchors${live.metrics.cachedCalibration ? " · calibration reused" : ""}${live.metrics.reusedPair ? " · viewpoint reused" : ""}</div>
-      </details>`}
     </div>`;
 }
 

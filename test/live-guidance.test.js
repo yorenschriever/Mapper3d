@@ -52,8 +52,8 @@ test("guidance requires a visual starting pair, even when motion is available", 
   const live = { count: 20, duration: 15000, time: 15000, snapshotTime: 15000, viewpoint: false, lag: 0 };
   assert.match(guidanceMessage(live).instruction, /sideways/);
   assert.match(guidanceMessage(live, true).instruction, /slowly/);
-  assert.equal(guidanceMessage({ ...live, viewpoint: true }).ready, true);
-  assert.equal(guidanceMessage({ ...live, viewpoint: true, snapshotTime: 0 }).ready, true);
+  assert.match(guidanceMessage({ ...live, viewpoint: true }).instruction, /sideways/);
+  assert.match(guidanceMessage({ ...live, viewpoint: true }, true).instruction, /slowly/);
 });
 
 test("live snapshots retain bounded samples without changing final tracks", () => {
@@ -143,31 +143,38 @@ test("the initial preview prioritizes reliably repeating tracks over short clutt
 });
 
 test("live guidance displays distinct ID progress and a provisional 3D check", () => {
-  const live = { count: 20, identified: 8, time: 4000, snapshotTime: 3000, viewpoint: true };
-  const children = LiveGuidance({ live, motion: "denied" }).props.children.flat().filter(Boolean);
+  const live = { count: 20, identified: 8, time: 4000, snapshotTime: 3000, viewpoint: true, checkedAt: 3500, metrics: {} };
+  const panel = LiveGuidance({ live, motion: "denied" });
+  const children = panel.props.children.flat().filter(Boolean);
   const bar = children.find(child => child.props.role === "progressbar");
   assert.equal(bar.props["aria-valuenow"], 8);
   assert.equal(bar.props["aria-valuemax"], 20);
   assert.equal(bar.props.children.props.style.width, "40%");
-  assert.match(children[0].props.children.join(""), /✓.*3D attempt/);
+  assert.match(children[0].props.children, /sideways/);
+  assert.ok(children.some(child => /✓.*3D attempt/.test(child.props.children)));
   assert.ok(children.some(child => /permission denied/.test(child.props.children)));
+  assert.ok(!children.some(child => child.type === "details" || /Last checked/.test(child.props.children)));
+  assert.doesNotMatch(panel.props.class, /complete/);
+  const complete = LiveGuidance({ live: { ...live, identified: 20 }, fastMotion: true });
+  assert.match(complete.props.class, /complete/);
+  const completeChildren = complete.props.children.flat().filter(Boolean);
+  assert.match(completeChildren[0].props.children, /slowly/);
+  assert.ok(completeChildren.some(child => /✓.*3D attempt/.test(child.props.children)));
+  assert.doesNotMatch(LiveGuidance({ live: { ...live, identified: 20, error: "failed" } }).props.class, /complete/);
   assert.ok(!LiveGuidance({ live: null }).props.children.flat().filter(Boolean).some(child => child.props.role === "progressbar"));
 });
 
-test("last checked counts from completion and resets even when an estimate cannot be updated", () => {
+test("an inconclusive live check keeps the previous estimate and shows a warning", () => {
   const first = updateLiveFeedback({ time: 20000 }, { count: 20, identified: 8, snapshotTime: 1000 }, 20000);
-  const text = (live, now) => LiveGuidance({ live, now }).props.children.flat().filter(Boolean)
+  const text = live => LiveGuidance({ live }).props.children.flat().filter(Boolean)
     .map(child => Array.isArray(child.props.children) ? child.props.children.join("") : child.props.children);
-  assert.ok(text(first, 20000).includes("Last checked 0 s ago."));
-  assert.ok(text(first, 23500).includes("Last checked 3 s ago."));
-
   const second = updateLiveFeedback(first, { count: 20, identified: 10, snapshotTime: 21000 }, 40000);
-  assert.ok(text(second, 40000).includes("Last checked 0 s ago."));
+  assert.equal(second.checkedAt, 40000);
   assert.equal(second.identified, 10);
 
   const unknown = updateLiveFeedback(second, { count: null, identified: 0, snapshotTime: 41000 }, 60000);
-  assert.ok(text(unknown, 60000).includes("Last checked 0 s ago."));
-  assert.ok(text(unknown, 60000).includes("The last check could not update the estimate."));
+  assert.equal(unknown.checkedAt, 60000);
+  assert.ok(text(unknown).includes("The last check could not update the estimate."));
   assert.equal(unknown.identified, 10);
   assert.equal(unknown.snapshotTime, 21000);
 });
@@ -377,7 +384,7 @@ test("live analyzer reuses calibration for new tracks and retries unconfirmed ba
   assert.deepEqual(third.retryIds, [3]);
 });
 
-test("a failed track recheck removes its stale live ID when the count remains confirmed", () => {
+test("an inconclusive recheck keeps an earlier identified ID but retries the track", () => {
   let accept = true;
   const decode = (tracks, options) => {
     if (accept) options.onDecoded(0, { index: 4, margin: 10 });
@@ -388,8 +395,81 @@ test("a failed track recheck removes its stale live ID when the count remains co
   assert.equal(analyzer({ tracks: [track], snapshotTime: 1200 }).identified, 1);
   accept = false;
   const result = analyzer({ tracks: [track], snapshotTime: 20000 });
-  assert.equal(result.identified, 0);
+  assert.equal(result.identified, 1);
   assert.deepEqual(result.retryIds, [1]);
+});
+
+test("the identified history reconciles overlapping conflicts and separates LED counts", () => {
+  let index = 3, total = 20;
+  const decode = (tracks, options) => {
+    options.onDecoded(0, { index, margin: 10 });
+    return { count: total, tracks: [] };
+  };
+  const analyzer = createLiveAnalyzer({ decode });
+  const run = (start, end) => analyzer({ tracks: [{ id: 1, samples: [
+    { time: start, x: 0, y: 0, features: [1] }, { time: end, x: 1, y: 0, features: [1] },
+  ] }], snapshotTime: end + 20000 });
+  assert.equal(run(0, 1000).identified, 1);
+  index = 5;
+  assert.equal(run(2000, 3000).identified, 2);
+  index = 7;
+  assert.equal(run(0, 1000).identified, 2);
+  index = 5;
+  assert.equal(run(0, 1000).identified, 1);
+  total = 10;
+  index = 2;
+  assert.equal(run(4000, 5000).identified, 1);
+  total = 20;
+  index = 8;
+  assert.equal(run(4000, 5000).identified, 2);
+});
+
+test("recalibrating the cycle clock does not forget previously identified lights", () => {
+  let rotation = 0;
+  const decode = (tracks, options) => {
+    options.onCalibration({ count: 20, rotation, classifier: {} });
+    tracks.forEach((track, i) => {
+      if (!rotation || track.id === 0) options.onDecoded(i, { index: track.id, margin: 10 });
+    });
+    return { count: 20, tracks: [] };
+  };
+  const analyzer = createLiveAnalyzer({ decode });
+  const track = (id, end) => ({ id, samples: [{ time: end - 1000, x: id, y: 0, features: [1] },
+    { time: end, x: id, y: 0, features: [1] }] });
+  assert.equal(analyzer({ tracks: [track(0, 1000), track(1, 1000)], snapshotTime: 1000 }).identified, 2);
+  rotation = 1;
+  const result = analyzer({ tracks: [track(0, 22000)], snapshotTime: 22000 });
+  assert.equal(result.identified, 2);
+  assert.equal(result.evidence.length, 1);
+});
+
+test("a conflicting track does not remove an ID supported by another track", () => {
+  const indices = new Map([[0, 3], [1, 3]]);
+  const decode = (tracks, options) => {
+    tracks.forEach((track, i) => options.onDecoded(i, { index: indices.get(track.id), margin: 10 }));
+    return { count: 20, tracks: [] };
+  };
+  const analyzer = createLiveAnalyzer({ decode });
+  const track = id => ({ id, samples: [{ time: 0, x: id, y: 0, features: [1] },
+    { time: 1000, x: id, y: 0, features: [1] }] });
+  assert.equal(analyzer({ tracks: [track(0), track(1)], snapshotTime: 1000 }).identified, 1);
+  indices.set(0, 4);
+  assert.equal(analyzer({ tracks: [track(0)], snapshotTime: 20000 }).identified, 2);
+  indices.set(1, 4);
+  assert.equal(analyzer({ tracks: [track(1)], snapshotTime: 40000 }).identified, 1);
+});
+
+test("evicting old tracklets from the live cache does not reduce identified IDs", () => {
+  const decode = (tracks, options) => {
+    tracks.forEach((track, i) => options.onDecoded(i, { index: track.id, margin: 10 }));
+    return { count: 5000, tracks: [] };
+  };
+  const analyzer = createLiveAnalyzer({ decode, findPair: () => ({ pair: null }) });
+  const tracks = Array.from({ length: 4097 }, (_, id) => ({ id, samples: [{ time: 0, x: id, y: 0, features: [1] }] }));
+  const first = analyzer({ tracks: tracks.slice(0, 4096), width: 1280, height: 720, snapshotTime: 0 });
+  const next = analyzer({ tracks: tracks.slice(4096), width: 1280, height: 720, snapshotTime: 1 });
+  assert.equal(first.identified, 4096);
+  assert.equal(next.identified, 4097);
 });
 
 test("viewpoint check shares reconstruction's geometry test and rejects pure rotation", () => {

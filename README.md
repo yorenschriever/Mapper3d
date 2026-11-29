@@ -76,16 +76,17 @@ rear-facing camera is used and a warning is shown.
 While recording, hold the camera still until the LED count is identified, then
 move slowly sideways while keeping lights in view. The first check starts after
 one analyzed message cycle, regardless of where the recording began; decoding
-and noisy or incomplete observations can delay the result. If the count is still unknown
-after three analyzed message cycles plus half a second (about 10.6 seconds),
-guidance suggests
-possible causes. The identified-light bar counts distinct decoded IDs; it and
-the 3D viewpoint check are provisional, can lag behind, and can change. A checkmark means a
-starting pair passed a geometric test, not that every light or an accurate 3D
-model is guaranteed. You can stop at any time.
-“Last checked” measures time since the live check finished; its results may
-use older frames. If a check cannot update the estimate, the previous estimate
-remains visible.
+and noisy or incomplete observations can delay the result. If the count is
+still unknown after three analyzed message cycles plus half a second (about
+10.6 seconds), guidance suggests possible causes. The identified-light bar
+counts distinct IDs decoded so far, even if a later check is inconclusive or
+an old tracklet leaves the cache.
+The count can still change if conflicting evidence revises an ID or the total
+LED count changes. It and the 3D viewpoint check are provisional and can lag
+behind. A checkmark means a starting pair passed a geometric test, not that
+every light or an accurate 3D model is guaranteed. You can stop at any time.
+The panel turns green when all IDs are identified. If a check cannot update
+the estimate, the previous estimate remains visible and may use older frames.
 
 On devices that provide motion sensors, the browser may request permission at
 the start of recording. Rotation is used only to suggest moving more slowly;
@@ -95,9 +96,8 @@ five cycles of recent samples. Previously identified lights and a limited set
 of older viewpoints are retained for guidance; their estimates can be revised
 as evidence changes. Preview tracklets need at least one message cycle;
 rejected ones are retried after another cycle of observations or a count/clock
-change, rather than repeatedly checking unchanged clutter. Expand **Live check timings** to see preparation, sending,
-decoding and viewpoint costs, plus the number of tracklets waiting. Busy scenes
-or slow devices can still make checks take longer than one cycle.
+change, rather than repeatedly checking unchanged clutter. Busy scenes or slow
+devices can still make checks take longer than one cycle.
 
 The final solve retains tracklets used by live decoding even if the usual
 repeat filter or track limit would discard them. It recalibrates on the full

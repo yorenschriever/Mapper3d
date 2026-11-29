@@ -1,12 +1,5 @@
 # TODOs
 
-- increase led brightness and decrease default exposure time -> changed it from 32 to 64, still need to test at night and bright sunlight -> changed to 128
-- re enable live guidance from stash. 
-- live guidance improvement: better detect total & detected count. progress bar
-- live guidance improvement: always enable motion
-- live guidance improvement: better hints based on imu
-- live guidance improvement: show green check when ready to stop
-- live guidance improvement: remove 'film the lights from several sides' message 
 - experiment with 2x symbol rate. test with live guidance to see if it works more conveniently
 - progress bar: recalibration based on real measurements, and more granular steps
 - export hpp: pixelmap type & interpolate missing leds

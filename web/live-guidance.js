@@ -141,6 +141,5 @@ export function guidanceMessage(live, fastMotion = false) {
     return { instruction: "Still looking for the LED count", detail };
   }
   if (fastMotion || live.moving) return { instruction: "Move more slowly", detail: "Keep the same lights in view." };
-  if (live.viewpoint) return { instruction: "Enough viewpoints for a 3D attempt", detail: "Continue moving sideways to see every light from multiple angles.", ready: true };
   return { instruction: "Move sideways around the lights", detail: "Keep the same lights in view; don't just rotate." };
 }
