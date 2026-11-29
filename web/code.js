@@ -5,7 +5,7 @@ export const INDEX_SYMBOLS = 10;
 export const COUNT_SYMBOLS = 4;
 export const FIELD = 23;
 export const MAX_VALUE = FIELD ** 3;
-export const PERIOD_MS = 120;
+export const PERIOD_MS = 60;
 const OFFSET = [17, 3, 11, 20, 6, 14, 1, 9, 22, 12, 5, 18, 8, 15];
 
 /** Symbols (0..22) of a Reed-Solomon word for a number below 23^3. */

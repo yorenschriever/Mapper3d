@@ -5,8 +5,8 @@ import { retainLiveTracks, trackFrames } from "./scan.js";
 import { describeError, trace } from "./diagnostics.js";
 import { GUIDANCE_CYCLE, LiveTrackQueue, liveSnapshot, updateLiveEvidence, updateLiveFeedback, waitForLiveCheck } from "./live-guidance.js";
 
-// Live scans analyze 30 fps even when the camera (and the preview) runs at 60.
-const LIVE_FPS = 30;
+// Live scans analyze at 60 fps when the camera can provide it.
+const LIVE_FPS = 60;
 
 const workerCount = Math.max(1, Math.min(navigator.hardwareConcurrency || 4, 16));
 

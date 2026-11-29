@@ -64,8 +64,8 @@ test("reports uncertainty when indices decode but count slots are missing", () =
   const colors = [[1, 0, 0], [0, 1, 0], [0, 0, 1], [.707, .707, 0], [.707, 0, .707]];
   const tracks = Array.from({ length: 8 }, (_, index) => {
     const word = frameColors(index, 20), samples = [];
-    for (let time = 0; time < 120 * 28 * 3; time += 30) {
-      const slot = Math.floor(time / 120) % 28, color = colors[word[slot]];
+    for (let time = 0; time < 60 * 28 * 3; time += 30) {
+      const slot = Math.floor(time / 60) % 28, color = colors[word[slot]];
       samples.push({ time, x: index * 10, y: 100, features: slot >= 20 ? null : [...color, 0, ...color, ...color] });
     }
     return { samples };
@@ -76,12 +76,12 @@ test("reports uncertainty when indices decode but count slots are missing", () =
   assert.ok(preview.tracks.length > 0);
 });
 
-test("decodes a count above 2000 using the fixed 120 ms period", () => {
+test("decodes a count above 2000 using the fixed 60 ms period", () => {
   const colors = [[1, 0, 0], [0, 1, 0], [0, 0, 1], [.707, .707, 0], [.707, 0, .707]];
   const tracks = Array.from({ length: 8 }, (_, index) => {
     const word = frameColors(index, 2001), samples = [];
-    for (let time = 0; time < 120 * 28 * 3; time += 30) {
-      const color = colors[word[Math.floor(time / 120) % word.length]];
+    for (let time = 0; time < 60 * 28 * 3; time += 30) {
+      const color = colors[word[Math.floor(time / 60) % word.length]];
       samples.push({ time, x: index * 10, y: 100, features: [...color, 0, ...color, ...color] });
     }
     return { samples };
@@ -89,7 +89,7 @@ test("decodes a count above 2000 using the fixed 120 ms period", () => {
   const sources = [];
   const result = decodeTracks(tracks, { onDecoded: (source, light) => sources.push([source, light.index]) });
   assert.equal(result.count, 2001);
-  assert.equal(result.period, 120);
+  assert.equal(result.period, 60);
   assert.deepEqual([...new Set(result.tracks.map(t => t.index))].sort((a, b) => a - b),
     Array.from({ length: 8 }, (_, i) => i));
   assert.deepEqual(sources.sort((a, b) => a[0] - b[0]), tracks.map((_, i) => [i, i]));
@@ -146,14 +146,14 @@ test("calibrates on verified repeating tracks when short clutter overwhelms the 
   for (let index = 0; index < 10; index++) {
     const word = frameColors(index, 10), samples = [];
     for (let time = 0; time < 7000; time += 40) {
-      const color = colors[word[Math.floor(time / 120) % word.length]];
+      const color = colors[word[Math.floor(time / 60) % word.length]];
       samples.push({ time, x: index, y: 0, features: [...color, 0, ...color, ...color] });
     }
     tracks.push({ samples });
   }
   const result = decodeTracks(tracks);
   assert.equal(result.count, 10);
-  assert.equal(result.period, 120);
+  assert.equal(result.period, 60);
   assert.deepEqual([...new Set(result.tracks.map(t => t.index))].sort((a, b) => a - b),
     Array.from({ length: 10 }, (_, i) => i));
 });

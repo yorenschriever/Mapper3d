@@ -1,6 +1,5 @@
 # TODOs
 
-- experiment with 2x symbol rate. test with live guidance to see if it works more conveniently
 - progress bar: recalibration based on real measurements, and more granular steps
 - export hpp: pixelmap type & interpolate missing leds
 - clean up test cases: algorithm vs ui

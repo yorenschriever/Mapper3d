@@ -69,7 +69,7 @@ than a normal scan.
 
 Uploaded files require WebCodecs and a supported codec in a non-fragmented MP4.
 They are decoded sequentially using the vendored MP4Box.js demuxer. The live
-camera is analyzed at 30 fps while its preview stays at the camera's rate.
+camera is analyzed at 60 fps while its preview stays at the camera's rate.
 The camera selector is saved locally and reused; if unavailable, the default
 rear-facing camera is used and a warning is shown.
 
@@ -78,7 +78,7 @@ move slowly sideways while keeping lights in view. The first check starts after
 one analyzed message cycle, regardless of where the recording began; decoding
 and noisy or incomplete observations can delay the result. If the count is
 still unknown after three analyzed message cycles plus half a second (about
-10.6 seconds), guidance suggests possible causes. The identified-light bar
+5.5 seconds), guidance suggests possible causes. The identified-light bar
 counts distinct IDs decoded so far, even if a later check is inconclusive or
 an old tracklet leaves the cache.
 The count can still change if conflicting evidence revises an ID or the total
@@ -164,7 +164,7 @@ builds, real-device camera behavior or absolute 3D accuracy.
 The firmware and viewer use protocol v2:
 
 - Five colors: red, green, blue, yellow and magenta; all LEDs stay lit.
-- A frame is 28 slots, repeating forever. The symbol period is 120 ms for
+- A frame is 28 slots, repeating forever. The symbol period is 60 ms for
   all LED counts. Large strips must finish updating within this period.
 - Two colors make one symbol of GF(23) (`5 * first + second`, always below
   23).

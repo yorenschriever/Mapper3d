@@ -30,7 +30,7 @@ test("one complete cycle can decode the count across an arbitrary cycle boundary
     const tracks = Array.from({ length: 8 }, (_, id) => {
       const word = frameColors(id, 20);
       const samples = Array.from({ length: 102 }, (_, i) => {
-        const time = i * 1000 / 30, color = colors[word[Math.floor((time + phase) / 120) % word.length]];
+        const time = i * 1000 / 30, color = colors[word[Math.floor((time + phase) / 60) % word.length]];
         return { time, x: id * 20, y: 100, features: [...color, 0, ...color, ...color] };
       });
       return { id, samples, describedCount: samples.length };
@@ -220,14 +220,14 @@ test("final decoding recovers only live intervals independently confirmed with t
   const decode = (input, { onDecoded }) => {
     if (input === tracks) {
       onDecoded(0, { index: 9, margin: 3 });
-      return { count: 50, period: 120, tracks: [{ index: 9, margin: 3, samples: tracks[0].samples }] };
+      return { count: 50, period: 60, tracks: [{ index: 9, margin: 3, samples: tracks[0].samples }] };
     }
     const result = input.map((track, source) => {
       const index = track.id === 3 ? 17 : track.id;
       onDecoded(source, { index, margin: 4 });
       return { index, margin: 4, samples: track.samples };
     });
-    return { count: 50, period: 120, tracks: result };
+    return { count: 50, period: 60, tracks: result };
   };
   const result = decodeWithLiveEvidence(tracks, evidence, { decode });
   assert.deepEqual(result.tracks.map(track => track.index), [9, 2, 4]);
@@ -245,8 +245,8 @@ test("overlapping live intervals with conflicting IDs do not share observations"
   const evidence = [{ id: 2, index: 2, count: 50, ranges: [{ start: 0, end: 2 }] },
     { id: 2, index: 8, count: 50, ranges: [{ start: 1, end: 3 }] }];
   const decode = (input, { onDecoded }) => {
-    if (input === tracks) return { count: 50, period: 120, tracks: [] };
-    return { count: 50, period: 120, tracks: input.map((track, i) => {
+    if (input === tracks) return { count: 50, period: 60, tracks: [] };
+    return { count: 50, period: 60, tracks: input.map((track, i) => {
       onDecoded(i, { index: track.expected, margin: 4 });
       return { index: track.expected, margin: 4, samples: track.samples };
     }) };
@@ -260,14 +260,14 @@ test("full-sample verification can recover 50 live IDs when the full-track pass 
   const tracks = Array.from({ length: 50 }, (_, id) => {
     const word = frameColors(id, 50);
     return { id, samples: Array.from({ length: 300 }, (_, i) => {
-      const time = i * 33, color = colors[word[Math.floor(time / 120) % word.length]];
+      const time = i * 33, color = colors[word[Math.floor(time / 60) % word.length]];
       return { time, x: id * 10, y: i, features: [...color, 0, ...color, ...color] };
     }) };
   });
   const evidence = tracks.map(track => ({ id: track.id, index: track.id, count: 50, ranges: [{ start: 0, end: 9867 }] }));
   const decode = (input, options) => {
     if (input !== tracks) return decodeTracks(input, options);
-    return { count: 50, period: 120, tracks: tracks.slice(0, 14).map((track, i) => {
+    return { count: 50, period: 60, tracks: tracks.slice(0, 14).map((track, i) => {
       options.onDecoded(i, { index: track.id, margin: 10 });
       return { index: track.id, margin: 10, samples: track.samples };
     }) };
@@ -294,7 +294,7 @@ test("live decoding counts unique IDs rather than duplicate tracklets", () => {
   const tracks = Array.from({ length: 8 }, (_, index) => {
     const word = frameColors(index, 20);
     return { samples: Array.from({ length: 300 }, (_, i) => {
-      const time = i * 33, color = colors[word[Math.floor(time / 120) % word.length]];
+      const time = i * 33, color = colors[word[Math.floor(time / 60) % word.length]];
       return { time, x: index * 10, y: 100, features: [...color, 0, ...color, ...color] };
     }) };
   });
@@ -311,7 +311,7 @@ test("live decoding counts unique IDs rather than duplicate tracklets", () => {
   const retained = tracks.slice(0, 8).map((track, id) => ({ ...track, id }));
   const evidence = retained.map(track => ({ id: track.id, index: track.id, count: 20,
     ranges: [{ start: 0, end: 9870 }] }));
-  const decode = (input, options) => input === retained ? { count: 20, period: 120, tracks: [] } : decodeTracks(input, options);
+  const decode = (input, options) => input === retained ? { count: 20, period: 60, tracks: [] } : decodeTracks(input, options);
   const recovered = decodeWithLiveEvidence(retained, evidence, { decode });
   assert.deepEqual(recovered.tracks.map(track => track.index).sort((a, b) => a - b), retained.map(track => track.id));
   assert.equal(recovered.tracks[0].samples.length, retained[0].samples.length);
