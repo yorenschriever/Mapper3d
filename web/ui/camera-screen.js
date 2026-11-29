@@ -421,7 +421,6 @@ export function CameraScreen({ job, onRecord, onStop, onFile, onCancel, onCamera
     return () => { clearInterval(timer); window.removeEventListener("devicemotion", onMotion); };
   }, [recording, motion]);
   useEffect(() => { if (video.current) video.current.srcObject = stream; }, [stream]);
-  useEffect(() => { if (error) onCameraError(error); }, [error]);
   useEffect(() => {
     if (!recording) { setElapsed(0); return; }
     const timer = setInterval(() => setElapsed((performance.now() - job.startedAt) / 1000), 250);
@@ -437,39 +436,56 @@ export function CameraScreen({ job, onRecord, onStop, onFile, onCancel, onCamera
 
   const fraction = job?.progress?.fraction;
   const live = job?.progress?.live;
+  const cameraFallback = !replaying && !stream && !!error;
   return html`
     <div class="screen camera">
-      ${replaying
-        ? html`<div class="replay" ref=${replay}></div>`
-        : html`<video ref=${video} autoplay muted playsinline></video>`}
-      <div class="top-bar">
-        <div class="timer ${recording ? "visible" : ""}"><span class="dot"></span>${clock(elapsed)}</div>
-        ${!job && html`
-          <div class="top-right">
-            <${KebabMenu} items=${[{ label: "Upload video…", icon: html`<${UploadIcon} />`, onSelect: () => picker.current.click() }]} />
-          </div>`}
-      </div>
+      ${cameraFallback
+        ? null
+        : replaying
+          ? html`<div class="replay" ref=${replay}></div>`
+          : html`<video ref=${video} autoplay muted playsinline></video>`}
+
+      ${!cameraFallback && html`
+        <div class="top-bar">
+          <div class="timer ${recording ? "visible" : ""}"><span class="dot"></span>${clock(elapsed)}</div>
+          ${!job && html`
+            <div class="top-right">
+              <${KebabMenu} items=${[{ label: "Upload video…", icon: html`<${UploadIcon} />`, onSelect: () => picker.current.click() }]} />
+            </div>`}
+        </div>`}
+
       <input type="file" accept="video/*" hidden ref=${picker}
         onChange=${e => { const file = e.target.files[0]; e.target.value = ""; if (file) onFile(file); }} />
 
-      ${replaying
+      ${cameraFallback
         ? html`
-          <div class="bottom-bar">
-            <div class="analysis">
-              <div class="analysis-text">Analyzing video${fraction !== undefined ? ` · ${Math.round(fraction * 100)}%` : ""}</div>
-              <div class="bar"><div class="bar-fill" style=${{ width: `${(fraction ?? 0) * 100}%` }}></div></div>
-              <button class="text-button" onClick=${onCancel}>Cancel</button>
-            </div>
-          </div>`
-        : html`
-          <div class="bottom-bar">
-            ${!recording && warning && html`<div class="camera-warning" role="status">${warning}</div>`}
-            ${!recording && html`<${ExposureControl} exposure=${exposure} devices=${devices} selectedId=${selectedId} select=${select} />`}
-            ${recording && html`<${LiveGuidance} live=${live} fastMotion=${fastMotion} motion=${motion} />`}
-            <button class="record ${recording ? "recording" : ""}" aria-label=${recording ? "Stop" : "Record"}
-              disabled=${!stream}
-              onClick=${() => recording ? onStop() : startRecording()}><span></span></button>
-            <div class="hint">${recording ? "Tap to stop and process" : stream ? "Tap to start scanning" : ""}</div>
-          </div>`}
+          <main class="camera-fallback">
+            <div class="camera-fallback-icon"><${CameraIcon} /></div>
+            <h1>Camera unavailable</h1>
+            <p>No camera was found or it could not be opened.</p>
+            <button class="upload-button" onClick=${() => picker.current.click()}>
+              <${UploadIcon} />
+              <span>Upload video</span>
+            </button>
+          </main>`
+        : replaying
+          ? html`
+            <div class="bottom-bar">
+              <div class="analysis">
+                <div class="analysis-text">Analyzing video${fraction !== undefined ? ` · ${Math.round(fraction * 100)}%` : ""}</div>
+                <div class="bar"><div class="bar-fill" style=${{ width: `${(fraction ?? 0) * 100}%` }}></div></div>
+                <button class="text-button" onClick=${onCancel}>Cancel</button>
+              </div>
+            </div>`
+          : html`
+            <div class="bottom-bar">
+              ${!recording && warning && html`<div class="camera-warning" role="status">${warning}</div>`}
+              ${!recording && html`<${ExposureControl} exposure=${exposure} devices=${devices} selectedId=${selectedId} select=${select} />`}
+              ${recording && html`<${LiveGuidance} live=${live} fastMotion=${fastMotion} motion=${motion} />`}
+              <button class="record ${recording ? "recording" : ""}" aria-label=${recording ? "Stop" : "Record"}
+                disabled=${!stream}
+                onClick=${() => recording ? onStop() : startRecording()}><span></span></button>
+              <div class="hint">${recording ? "Tap to stop and process" : stream ? "Tap to start scanning" : ""}</div>
+            </div>`}
     </div>`;
 }

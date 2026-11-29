@@ -4,6 +4,10 @@
   "type": "module",
   "scripts": {
     "serve": "node scripts/serve.js",
+    "setup-autostart": "zsh scripts/setup-autostart.sh",
     "test": "node --test"
+  },
+  "dependencies": {
+    "express": "^5.3.0"
   }
 }

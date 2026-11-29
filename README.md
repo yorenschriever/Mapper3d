@@ -81,10 +81,35 @@ OpenSSL installed, serve it from the project root:
 npm run serve
 ```
 
-Open the printed HTTPS URL on a device on the same network and accept the
-self-signed certificate. Camera access requires HTTPS or localhost. For plain
-HTTP on localhost, use `npm run serve -- --http` and open
-`http://localhost:8080/viewer.html`.
+The server listens on HTTP port 9080 and HTTPS port 9443 by default. Open the
+printed HTTPS URL on a device on the same network and accept the self-signed
+certificate. Camera access requires HTTPS or localhost. HTTP remains available
+on `http://localhost:9080/index.html` (or the same address at another network
+interface). Use `npm run serve -- --http` for HTTP only or
+`npm run serve -- --https` for HTTPS only.
+
+On macOS, install a launch agent that starts the Express server automatically
+when you log in and restarts it if it exits:
+
+```sh
+npm run setup-autostart
+```
+
+The launch agent serves both HTTP and HTTPS by default. To start it in plain
+HTTP mode or HTTPS-only mode:
+
+```sh
+npm run setup-autostart -- http
+npm run setup-autostart -- https
+```
+
+The launch agent and its logs are under `~/Library/LaunchAgents/com.mapper3d.server.plist`
+and `~/Library/Logs/Mapper3D`. To remove automatic startup:
+
+```sh
+launchctl bootout "gui/$(id -u)" ~/Library/LaunchAgents/com.mapper3d.server.plist
+rm ~/Library/LaunchAgents/com.mapper3d.server.plist
+```
 
 1. **Camera:** tap record to start scanning and again to stop. The menu also
    offers **Upload video**; the video replays while its frames are analyzed.
