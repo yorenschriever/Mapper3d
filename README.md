@@ -160,6 +160,25 @@ FFprobe, and optional recordings and annotations in `test/test_data/`; they
 are skipped if the files are absent. The test suite does not validate ESP-IDF
 builds, real-device camera behavior or absolute 3D accuracy.
 
+Run the headless video regressions separately with:
+
+```sh
+node --test test/regression.test.js
+```
+
+They use the recordings and baselines listed in `test/regression-tests.js`,
+report tracking and decoding counts, and check decoded and reconstructed
+coverage, previously decoded IDs, reprojection error, and total processing time
+(at most 20% above the baseline). They report timings for individual stages and
+when a decoded count differs from the case's stated LED count, even if it
+matches the measured baseline. Timings use Node, FFmpeg and four analysis
+workers, not browser video decoding, and are sensitive to machine speed and load.
+Missing recordings are skipped. To measure
+new baselines, run with `RECORD_REGRESSION_RESULTS=1`; review the reported
+results and settings before updating the case baselines. The current baselines
+were measured with `MAX_RETAINED_TRACKS = 2000`. These tests can take several
+minutes and do not verify decoded IDs against ground truth or absolute 3D accuracy.
+
 ## Optical protocol v2
 
 The firmware and viewer use protocol v2:
