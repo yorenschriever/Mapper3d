@@ -72,6 +72,9 @@ const PREDICT = COMBOS.map(points => Array.from({ length: INDEX_SYMBOLS }, (_, t
   points.forEach((q, m) => { if (m !== i) w = w * (((target - q) % FIELD + FIELD) % FIELD) % FIELD * inverse(((p - q) % FIELD + FIELD) % FIELD) % FIELD; });
   return w;
 })));
+const AGREEMENT_COUNTS = new Uint8Array(MAX_VALUE), AGREEMENT_SEEN = new Uint32Array(MAX_VALUE);
+const TRIPLETS = [0, 0, 0, 1, 4, 10, 20, 35, 56, 84, 120];
+let agreementStamp = 0;
 
 /** Best number of index symbols agreeing with one Reed-Solomon word, from hard colors (20 values). */
 export function hardAgreement(colors) {
@@ -80,19 +83,24 @@ export function hardAgreement(colors) {
     const v = colors[2 * j] * COLOR_COUNT + colors[2 * j + 1];
     y.push(v < FIELD ? (v - OFFSET[j] + FIELD) % FIELD : -1);
   }
+  agreementStamp = (agreementStamp + 1) >>> 0;
+  if (!agreementStamp) { AGREEMENT_SEEN.fill(0); agreementStamp = 1; }
   let best = 0;
+  // Every agreeing triple defines the same quadratic; k agreeing symbols produce k-choose-3 triples.
   for (let c = 0; c < COMBOS.length; c++) {
     const [a, b, d] = COMBOS[c];
     if (y[a] < 0 || y[b] < 0 || y[d] < 0) continue;
-    let agree = 0;
     const table = PREDICT[c];
-    for (let t = 0; t < INDEX_SYMBOLS; t++) {
+    let word = 0;
+    for (let t = 0; t < 3; t++) {
       const w = table[t];
-      if ((w[0] * y[a] + w[1] * y[b] + w[2] * y[d]) % FIELD === y[t]) agree++;
+      word = word * FIELD + (w[0] * y[a] + w[1] * y[b] + w[2] * y[d]) % FIELD;
     }
-    if (agree > best) best = agree;
+    if (AGREEMENT_SEEN[word] !== agreementStamp) { AGREEMENT_SEEN[word] = agreementStamp; AGREEMENT_COUNTS[word] = 0; }
+    best = Math.max(best, ++AGREEMENT_COUNTS[word]);
   }
-  return best;
+  for (let n = INDEX_SYMBOLS; n >= 3; n--) if (best >= TRIPLETS[n]) return n;
+  return 0;
 }
 
 // Hue (degrees) of the five colors in the order of COLOR_COUNT's indices: red, green, blue, yellow, magenta.
@@ -176,6 +184,7 @@ export function findCalibration(folds, { restarts = 6, searchLights = 12, seed =
   const subset = folds.slice(0, searchLights);
   let best = { score: -1 };
   for (const candidate of models) {
+    const agreements = new Map();
     for (let rotation = 0; rotation < BINS; rotation++) {
       const clusters = subset.map(folded => Array.from({ length: INDEX_SYMBOLS * 2 }, (_, s) => {
         const d = slotDescriptor(folded, rotation, s);
@@ -183,7 +192,17 @@ export function findCalibration(folds, { restarts = 6, searchLights = 12, seed =
       }));
       for (const permutation of PERMUTATIONS) {
         let score = 0;
-        for (const labels of clusters) score += hardAgreement(labels.map(c => permutation[c]));
+        for (const labels of clusters) {
+          const colors = labels.map(c => permutation[c]);
+          let key = 0;
+          for (const color of colors) key = key * COLOR_COUNT + color;
+          let agreement = agreements.get(key);
+          if (agreement === undefined) {
+            agreement = hardAgreement(colors);
+            agreements.set(key, agreement);
+          }
+          score += agreement;
+        }
         if (score > best.score) best = { score, rotation, assignment: permutation, centers: candidate.centers };
       }
     }

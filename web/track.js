@@ -15,6 +15,7 @@ export class SpotTracker {
     this.motion = { x: 0, y: 0 }; // per nominal frame interval
     this.lastTime = null;
     this.intervals = [];
+    this.nextId = 0;
   }
 
   /** Adds one frame's spots; each track collects {time, x, y, features}. */
@@ -27,7 +28,7 @@ export class SpotTracker {
       steps = Math.max(1, Math.round((time - this.lastTime) / median(this.intervals)));
     }
     this.lastTime = time;
-    const pairs = [], cell = this.gate, grid = new Map();
+    const pairs = [], changed = [], cell = this.gate, grid = new Map();
     spots.forEach((spot, s) => {
       const key = Math.floor(spot.x / cell) * 65536 + Math.floor(spot.y / cell);
       const list = grid.get(key);
@@ -54,6 +55,8 @@ export class SpotTracker {
       dx.push((spot.x - track.x) / steps); dy.push((spot.y - track.y) / steps);
       track.x = spot.x; track.y = spot.y; track.missed = 0;
       track.samples.push({ time, x: spot.x, y: spot.y, features: spot.features });
+      if (spot.features) track.describedCount++;
+      changed.push(track);
     }
     if (dx.length >= 3) this.motion = { x: median(dx), y: median(dy) };
     const alive = [];
@@ -65,12 +68,16 @@ export class SpotTracker {
     });
     spots.forEach((spot, s) => {
       if (usedSpot.has(s)) return;
-      alive.push({ x: spot.x, y: spot.y, missed: 0, samples: [{ time, x: spot.x, y: spot.y, features: spot.features }] });
+      const track = { id: this.nextId++, x: spot.x, y: spot.y, missed: 0, describedCount: spot.features ? 1 : 0,
+        samples: [{ time, x: spot.x, y: spot.y, features: spot.features }] };
+      alive.push(track);
+      changed.push(track);
     });
     this.tracks = alive;
+    return changed;
   }
 
-  described(track) { return track.samples.filter(s => s.features).length; }
+  described(track) { return track.describedCount; }
 
   /** All tracks so far with at least `minSamples` samples that have a descriptor, most described samples first. */
   result(minSamples = this.minSamples) {

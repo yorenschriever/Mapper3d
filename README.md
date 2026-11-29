@@ -73,6 +73,41 @@ camera is analyzed at 30 fps while its preview stays at the camera's rate.
 The camera selector is saved locally and reused; if unavailable, the default
 rear-facing camera is used and a warning is shown.
 
+While recording, hold the camera still until the LED count is identified, then
+move slowly sideways while keeping lights in view. The first check starts after
+one analyzed message cycle, regardless of where the recording began; decoding
+and noisy or incomplete observations can delay the result. If the count is still unknown
+after three analyzed message cycles plus half a second (about 10.6 seconds),
+guidance suggests
+possible causes. The identified-light bar counts distinct decoded IDs; it and
+the 3D viewpoint check are provisional, can lag behind, and can change. A checkmark means a
+starting pair passed a geometric test, not that every light or an accurate 3D
+model is guaranteed. You can stop at any time.
+“Last checked” measures time since the live check finished; its results may
+use older frames. If a check cannot update the estimate, the previous estimate
+remains visible.
+
+On devices that provide motion sensors, the browser may request permission at
+the start of recording. Rotation is used only to suggest moving more slowly;
+visual observations determine 3D readiness. Guidance also works without sensor
+access. Live checks process a bounded queue of changed tracklets using up to
+five cycles of recent samples. Previously identified lights and a limited set
+of older viewpoints are retained for guidance; their estimates can be revised
+as evidence changes. Preview tracklets need at least one message cycle;
+rejected ones are retried after another cycle of observations or a count/clock
+change, rather than repeatedly checking unchanged clutter. Expand **Live check timings** to see preparation, sending,
+decoding and viewpoint costs, plus the number of tracklets waiting. Busy scenes
+or slow devices can still make checks take longer than one cycle.
+
+The final solve retains tracklets used by live decoding even if the usual
+repeat filter or track limit would discard them. It recalibrates on the full
+tracks and independently rechecks live-decoded intervals against their full
+color samples; conflicting or unconfirmed IDs are not reused. A live starting
+pair is reused only if it passes the geometry checks against the final
+observations; otherwise the final solve searches for another pair. The model
+screen shows both decoded IDs and reconstructed lights: decoding an ID does not
+guarantee enough usable viewpoints to recover its 3D position.
+
 Exposure compensation and manual exposure time are offered where the browser
 and camera support them. Exposure starts in manual at 8 ms when available,
 adjusted to the camera's supported range and steps; otherwise it uses auto at

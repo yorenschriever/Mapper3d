@@ -33,8 +33,8 @@ export function ModelScreen({ model: raw, onBack }) {
       </div>
       <div class="bottom-bar">
         ${raw.kind === "projection"
-          ? html`<div class="chip"><b>Approximate flat projection</b> · ${raw.points.length} of ${raw.count} lights · single view; depth and perspective are not recovered</div>`
-          : html`<div class="chip"><b>${raw.points.length}</b> of ${raw.count} lights · ${raw.cameras.length} camera poses · ${(raw.medianError ?? raw.rms).toFixed(1)} px</div>`}
+          ? html`<div class="chip"><b>Approximate flat projection</b> · ${raw.points.length} of ${raw.count} shown · ${raw.decodedCount != null ? `${raw.decodedCount} decoded · ` : ""}single view; depth and perspective are not recovered</div>`
+          : html`<div class="chip"><b>${raw.points.length}</b> of ${raw.count} reconstructed · ${raw.decodedCount != null ? `${raw.decodedCount} decoded · ` : ""}${raw.cameras.length} camera poses · ${(raw.medianError ?? raw.rms).toFixed(1)} px</div>`}
       </div>
     </div>`;
 }

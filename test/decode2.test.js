@@ -1,8 +1,8 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { frameColors } from "../web/code.js";
+import { frameColors, wordSymbols } from "../web/code.js";
 import { MAX_RETAINED_TRACKS, MAX_SPOTS_PER_FRAME, MIN_SPOT_CONTRAST, SPOT_SEPARATION } from "../web/config.js";
-import { consensusCount } from "../web/decode2.js";
+import { consensusCount, hardAgreement } from "../web/decode2.js";
 import { decodeTracks, PIPELINE_VERSION, scanMoving, trackFrames } from "../web/scan.js";
 import { SpotTracker } from "../web/track.js";
 import { debugTracklets, indexDebugFrames } from "../web/debug-analysis.js";
@@ -15,6 +15,30 @@ function evidence(index, count, weight = 10) {
 function consensus(items) {
   return consensusCount(items.map(x => x.likelihoods), items.map(x => x.result));
 }
+
+test("hard agreement matches exhaustive polynomial scoring, including invalid symbols", () => {
+  const words = Array.from({ length: 23 ** 3 }, (_, value) => wordSymbols(value, 10));
+  let seed = 7;
+  const random = () => { seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0; return seed; };
+  const cases = Array.from({ length: 50 }, () => Array.from({ length: 20 }, () => random() % 5));
+  for (const id of [0, 1, 50, 9999]) {
+    const word = frameColors(id, 10000).slice(0, 20);
+    cases.push(word, word.map((color, i) => i % 4 === 0 ? (color + 1) % 5 : color));
+  }
+  cases.push(Array.from({ length: 20 }, (_, i) => i < 6 ? 0 : 4));
+  for (const colors of cases) {
+    const symbols = Array.from({ length: 10 }, (_, i) => colors[2 * i] * 5 + colors[2 * i + 1]);
+    let expected = 0;
+    if (symbols.filter(value => value < 23).length >= 3) {
+      for (const word of words) {
+        let matches = 0;
+        for (let i = 0; i < 10; i++) if (symbols[i] === word[i]) matches++;
+        if (matches > expected) expected = matches;
+      }
+    }
+    assert.equal(hardAgreement(colors), expected);
+  }
+});
 
 test("count consensus gives each LED one vote despite overconfident duplicate tracks", () => {
   const items = [evidence(0, 20), evidence(1, 20), evidence(2, 20), evidence(3, 20)];
@@ -47,6 +71,9 @@ test("reports uncertainty when indices decode but count slots are missing", () =
     return { samples };
   });
   assert.throws(() => decodeTracks(tracks), /Cannot reliably determine the LED count/);
+  const preview = decodeTracks(tracks, { allowUnknownCount: true });
+  assert.equal(preview.count, null);
+  assert.ok(preview.tracks.length > 0);
 });
 
 test("decodes a count above 2000 using the fixed 120 ms period", () => {

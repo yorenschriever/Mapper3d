@@ -128,9 +128,10 @@ test("uses a labeled single-view projection when rotation cannot establish depth
   assert.equal(model.points.size, 20);
   assert.equal(model.cameras.length, 0);
   assert.ok([...model.points.values()].every(p => p[2] === 0));
-  const json = modelToJson(model, { count: 21, width, height });
+  const json = modelToJson(model, { count: 21, width, height, decodedCount: 20 });
   assert.equal(json.kind, "projection");
   assert.equal(json.medianError, null);
+  assert.equal(json.decodedCount, 20);
   const header = toHpp(json);
   assert.match(header, /Approximate single-view projection/);
   assert.match(header, /NAN, NAN, NAN.*20/);

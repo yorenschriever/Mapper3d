@@ -41,9 +41,10 @@ function selectBundlePoints(frames, width, height) {
  * Groups decoded tracklets into frames: frames[k] = {time, observations: Map(index -> [{x, y, margin}])}.
  * Only every `step`-th video frame is kept. Several candidates per index appear when tracklets overlap.
  */
-export function framesFromTracks(tracks, step = 4) {
+export function framesFromTracks(tracks, step = 4, extraTimes = []) {
   const times = [...new Set(tracks.flatMap(t => t.samples.map(s => s.time)))].sort((a, b) => a - b);
   const keep = new Set(times.filter((_, i) => i % step === 0));
+  for (const time of extraTimes) keep.add(time);
   const frames = new Map();
   for (const track of tracks) {
     for (const s of track.samples) {
@@ -57,19 +58,21 @@ export function framesFromTracks(tracks, step = 4) {
   return [...frames.values()].sort((a, b) => a.time - b.time);
 }
 
-/**
- * Reconstructs camera poses and the 3D positions of the lights from decoded observations.
- * Returns { points: Map(index -> [x, y, z]), cameras: [{frame, time, r, t}], focal, rms, observations }.
- * The scale is arbitrary and the focal length (pixels) is estimated; `focal` is only the starting guess.
- */
-export function reconstruct(frames, { width, height, focal = 0.66 * width, log = () => {}, onProgress = () => {}, onStage = () => {}, random = seededRandom(1) } = {}) {
-  const cx = width / 2, cy = height / 2;
+function chooseObservations(frames, width, height) {
   const allChosen = frames.map(f => new Map([...f.observations].map(([id, list]) => [id, list.reduce((a, b) => (b.margin > a.margin ? b : a))])));
   const bundleIds = selectBundlePoints(allChosen, width, height);
   const chosen = allChosen.map(frame => new Map([...frame].filter(([id]) => bundleIds.has(id))));
-  log(`bundle adjustment: ${bundleIds.size} selected lights`);
+  return { allChosen, chosen, bundleIds };
+}
 
-  onStage("Finding a starting viewpoint");
+/** Uses the same starting-pair checks as reconstruction; a pair is not a guarantee of a complete model. */
+export function findStartingPair(frames, { width, height, focal = 0.66 * width, random = seededRandom(1) } = {}) {
+  const { chosen } = chooseObservations(frames, width, height);
+  return startingPair(frames, chosen, { width, height, focal, random });
+}
+
+function startingPair(frames, chosen, { width, height, focal, random }) {
+  const cx = width / 2, cy = height / 2;
   // Initial pair: many shared lights, a visible disparity, and a pose that explains the points well.
   // Pure rotation and flat scenes give inconsistent poses, which the reprojection check rejects.
   // If nothing passes the strict limits, retry with progressively looser ones.
@@ -93,27 +96,67 @@ export function reconstruct(frames, { width, height, focal = 0.66 * width, log =
       if (disparity < level.minDisparity) continue;
       const pose = initialPose(shared.map(id => ({ id, a: chosen[a].get(id), b: chosen[b].get(id) })), focal, cx, cy, { random, iterations: 150 });
       if (!pose || pose.ids.length < level.minWide) continue;
-      const camera = { r: vecFromRot(pose.R), t: pose.t }, origin = { r: [0, 0, 0], t: [0, 0, 0] };
-      const center = [-(pose.R[0] * pose.t[0] + pose.R[3] * pose.t[1] + pose.R[6] * pose.t[2]), -(pose.R[1] * pose.t[0] + pose.R[4] * pose.t[1] + pose.R[7] * pose.t[2]), -(pose.R[2] * pose.t[0] + pose.R[5] * pose.t[1] + pose.R[8] * pose.t[2])];
-      let sq = 0, ok = 0, wide = 0;
-      for (const id of pose.ids) {
-        const oa = chosen[a].get(id), ob = chosen[b].get(id);
-        const n = o => ({ x: (o.x - cx) / focal, y: (o.y - cy) / focal });
-        const X = triangulate([{ R: IDENTITY, t: [0, 0, 0], ...n(oa) }, { R: pose.R, t: pose.t, ...n(ob) }]);
-        const ea = X && reprojection(origin, focal, cx, cy, X, oa), eb = X && reprojection(camera, focal, cx, cy, X, ob);
-        if (X && ea.z > 0 && eb.z > 0) {
-          sq += ea.error ** 2 + eb.error ** 2; ok++;
-          const u = X, w = X.map((v, d) => v - center[d]);
-          if (Math.acos((u[0] * w[0] + u[1] * w[1] + u[2] * w[2]) / (Math.hypot(...u) * Math.hypot(...w))) > 0.06) wide++;
-        }
-      }
-      const rms = Math.sqrt(sq / Math.max(1, 2 * ok));
-      if (wide < level.minWide || rms > level.maxRms) continue;
+      const validated = validatePose(chosen[a], chosen[b], pose, { focal, cx, cy, ...level });
+      if (!validated) continue;
+      const { rms, wide } = validated;
       const score = wide * Math.min(disparity, 150) / (1 + rms);
       if (!pair || score > pair.score) { pair = { a, b, score, shared, rms }; relative = pose; }
     }
     }
   }
+  return { pair, relative, mostShared, mostDisparity };
+}
+
+function validatePose(a, b, pose, { focal, cx, cy, minWide, maxRms }) {
+  if (!Array.isArray(pose?.R) || pose.R.length !== 9 || !pose.R.every(Number.isFinite) ||
+      !Array.isArray(pose.t) || pose.t.length !== 3 || !pose.t.every(Number.isFinite) || !Array.isArray(pose.ids)) return null;
+  const camera = { r: vecFromRot(pose.R), t: pose.t }, origin = { r: [0, 0, 0], t: [0, 0, 0] };
+  const center = [-(pose.R[0] * pose.t[0] + pose.R[3] * pose.t[1] + pose.R[6] * pose.t[2]), -(pose.R[1] * pose.t[0] + pose.R[4] * pose.t[1] + pose.R[7] * pose.t[2]), -(pose.R[2] * pose.t[0] + pose.R[5] * pose.t[1] + pose.R[8] * pose.t[2])];
+  let sq = 0, ok = 0, wide = 0;
+  for (const id of pose.ids) {
+    const oa = a.get(id), ob = b.get(id);
+    if (!oa || !ob) continue;
+    const n = o => ({ x: (o.x - cx) / focal, y: (o.y - cy) / focal });
+    const X = triangulate([{ R: IDENTITY, t: [0, 0, 0], ...n(oa) }, { R: pose.R, t: pose.t, ...n(ob) }]);
+    const ea = X && reprojection(origin, focal, cx, cy, X, oa), eb = X && reprojection(camera, focal, cx, cy, X, ob);
+    if (X && ea.z > 0 && eb.z > 0) {
+      sq += ea.error ** 2 + eb.error ** 2; ok++;
+      const w = X.map((v, d) => v - center[d]);
+      if (Math.acos((X[0] * w[0] + X[1] * w[1] + X[2] * w[2]) / (Math.hypot(...X) * Math.hypot(...w))) > 0.06) wide++;
+    }
+  }
+  const rms = Math.sqrt(sq / Math.max(1, 2 * ok));
+  return wide >= minWide && rms <= maxRms ? { rms, wide } : null;
+}
+
+function reuseStartingPair(frames, chosen, initialPair, { width, height, focal }) {
+  if (!initialPair) return null;
+  const a = frames.findIndex(frame => frame.time === initialPair.timeA);
+  const b = frames.findIndex(frame => frame.time === initialPair.timeB);
+  if (a < 0 || b < 0 || a === b) return null;
+  const shared = [...chosen[a].keys()].filter(id => chosen[b].has(id));
+  if (shared.length < 6) return null;
+  const disparity = shared.map(id => Math.hypot(chosen[a].get(id).x - chosen[b].get(id).x,
+    chosen[a].get(id).y - chosen[b].get(id).y)).sort((x, y) => x - y)[shared.length >> 1];
+  if (disparity < 5) return null;
+  const validated = validatePose(chosen[a], chosen[b], initialPair.relative, { focal, cx: width / 2, cy: height / 2, minWide: 5, maxRms: 6 });
+  if (!validated) return null;
+  return { pair: { a, b, shared, rms: validated.rms }, relative: initialPair.relative };
+}
+
+/**
+ * Reconstructs camera poses and the 3D positions of the lights from decoded observations.
+ * Returns { points: Map(index -> [x, y, z]), cameras: [{frame, time, r, t}], focal, rms, observations }.
+ * The scale is arbitrary and the focal length (pixels) is estimated; `focal` is only the starting guess.
+ */
+export function reconstruct(frames, { width, height, focal = 0.66 * width, log = () => {}, onProgress = () => {}, onStage = () => {}, random = seededRandom(1), initialPair } = {}) {
+  const cx = width / 2, cy = height / 2;
+  const { allChosen, chosen, bundleIds } = chooseObservations(frames, width, height);
+  log(`bundle adjustment: ${bundleIds.size} selected lights`);
+  onStage("Finding a starting viewpoint");
+  const reused = reuseStartingPair(frames, chosen, initialPair, { width, height, focal });
+  if (reused) log("using validated live starting pair");
+  const { pair, relative, mostShared, mostDisparity } = reused ?? startingPair(frames, chosen, { width, height, focal, random });
   if (!pair) {
     const decoded = new Set(chosen.flatMap(c => [...c.keys()])).size;
     const reference = allChosen.reduce((best, frame) => frame.size > best.size ? frame : best, new Map());
@@ -312,9 +355,10 @@ export function reconstruct(frames, { width, height, focal = 0.66 * width, log =
 }
 
 /** The model file read by the viewer. */
-export function modelToJson(model, { count, width, height }) {
+export function modelToJson(model, { count, width, height, decodedCount }) {
   return {
     count, focal: model.focal, rms: model.rms, medianError: model.medianError, width, height,
+    ...(decodedCount !== undefined ? { decodedCount } : {}),
     ...(model.kind ? { kind: model.kind } : {}),
     points: [...model.points].sort((a, b) => a[0] - b[0]).map(([index, [x, y, z]]) => ({ index, x, y, z })),
     cameras: model.cameras.map(c => ({ time: c.time, r: c.r, t: c.t })),

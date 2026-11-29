@@ -127,16 +127,28 @@ function crowdedFeatures(image, spot, minColorfulness) {
 }
 
 /** Detects spots and describes the colorful ones: [{x, y, contrast, features | null}]. */
-export function analyzeFrame(image, { minColorfulness = 0.08, ...options } = {}) {
+export function analyzeFrame(image, { minColorfulness = 0.08, guidance = false, ...options } = {}) {
   const spots = detectSpots(image, options);
   return spots.map((spot, i) => {
+    let clipped = 0, pixels = 0;
+    if (guidance) {
+      for (let dy = -3; dy <= 3; dy++) for (let dx = -3; dx <= 3; dx++) {
+        const x = Math.round(spot.x) + dx, y = Math.round(spot.y) + dy;
+        if (x < 0 || y < 0 || x >= image.width || y >= image.height) continue;
+        const p = (y * image.width + x) * 4;
+        if (Math.min(image.data[p], image.data[p + 1], image.data[p + 2]) >= 250) clipped++;
+        pixels++;
+      }
+    }
+    const diagnostics = guidance ? { clipped: pixels > 0 && clipped / pixels >= 0.6 } : {};
     // The usual glow rings can include a neighboring light; sample the core instead.
     if (spots.some((other, j) => i !== j && Math.hypot(spot.x - other.x, spot.y - other.y) < 20)) {
-      return { ...spot, features: crowdedFeatures(image, spot, minColorfulness) };
+      return { ...spot, ...diagnostics, features: crowdedFeatures(image, spot, minColorfulness) };
     }
     const scale = colorSamplingScale(image, spot);
     return {
       ...spot,
+      ...diagnostics,
       features: glowColorfulness(image, spot.x, spot.y) >= minColorfulness ? colorFeatures(image, spot, scale) : null,
     };
   });

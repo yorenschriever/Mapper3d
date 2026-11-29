@@ -1,6 +1,6 @@
 # TODOs
 
-- increase led brightness and decrease default exposure time -> changed it from 32 to 64, still need to test at night and bright sunlight
+- increase led brightness and decrease default exposure time -> changed it from 32 to 64, still need to test at night and bright sunlight -> changed to 128
 - re enable live guidance from stash. 
 - live guidance improvement: better detect total & detected count. progress bar
 - live guidance improvement: always enable motion

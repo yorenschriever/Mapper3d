@@ -1,6 +1,6 @@
 import { LightDetector } from "./detect.js";
 import { colorFeatures } from "./stationary.js";
-import { decodeStationaryLights } from "./decode2.js";
+import { consensusCount, decodeIndex, decodeStationaryLights, foldSamples, nullThreshold, slotLikelihoods } from "./decode2.js";
 import { FRAME_SLOTS, PERIOD_MS } from "./code.js";
 import { analyzeFrame } from "./analyze.js";
 import { SpotTracker } from "./track.js";
@@ -72,8 +72,9 @@ export async function trackFrames(frames, { analyze = analyzeFrame, concurrency 
   let n = 0;
   const analyzed = orderedMap(frames, async frame => [frame.time, await analyze(frame)], concurrency);
   for await (const [time, spots] of analyzed) {
-    tracker.update(time, spots);
-    onProgress?.({ frames: ++n, time, tracks: tracker.tracks.length });
+    const changedTracks = tracker.update(time, spots);
+    onProgress?.({ frames: ++n, time, tracks: tracker.tracks.length, spots, motion: tracker.motion,
+      changedTracks, getTracks: () => tracker.result(minSamples) });
   }
   // Clutter is dropped before the cap, so it cannot push real lights out of it.
   const repeating = tracker.result(minSamples).filter(({ samples }) => repeatsWithCode(samples, minRepeat));
@@ -120,8 +121,9 @@ export function repeatScore(samples, lag, step = 8) {
  * In cluttered scenes the many non-light tracklets swamp the color calibration, so when that
  * decodes almost nothing it is repeated with only the tracklets that repeat with the code period.
  * `onDecoded`, if supplied, receives the input track index and the accepted decoding.
+ * `initialCalibration` selects the tracks used for the initial color calibration.
  */
-export function decodeTracks(tracks, { onDecoded, ...options } = {}) {
+export function decodeTracks(tracks, { onDecoded, onCalibration, allowUnknownCount = false, initialCalibration = null, ...options } = {}) {
   if (!tracks.length) return { count: 0, period: 0, tracks: [] };
   const all = tracks.map((t, k) => ({ k, samples: t.samples.filter(s => s.features) }));
   const scores = all.map(({ samples }) => repeatScore(samples, PERIOD_MS * FRAME_SLOTS));
@@ -133,7 +135,7 @@ export function decodeTracks(tracks, { onDecoded, ...options } = {}) {
     });
     return { result, kept, accepted: result.lights.filter(l => l.accepted).length };
   };
-  let best = run(all);
+  let best = run(all, initialCalibration);
   const retryWith = indices => {
     if (indices.length < 3 || indices.length === all.length) return;
     const retry = run(all, indices);
@@ -149,9 +151,10 @@ export function decodeTracks(tracks, { onDecoded, ...options } = {}) {
   if (best.accepted < 3) {
     retryWith(all.map((_, i) => i).filter(i => scores[i] >= 0.35));
   }
-  if (best.result.count === null && best.accepted) {
+  if (!allowUnknownCount && best.result.count === null && best.accepted) {
     throw new Error("Cannot reliably determine the LED count. Film more lights for longer with their colors clearly visible.");
   }
+  onCalibration?.(best.result);
   return {
     count: best.result.count,
     period: best.result.period,
@@ -165,6 +168,112 @@ export function decodeTracks(tracks, { onDecoded, ...options } = {}) {
         samples: tracks[source].samples.map(({ time, x, y }) => ({ time, x, y })),
       }];
     }),
+  };
+}
+
+/** Decode against a previously established color model, retaining the usual shuffled-slot confidence test. */
+export function decodeCalibratedTracks(tracks, { calibration, onDecoded, temperature = 3 } = {}) {
+  const { count, rotation, classifier } = calibration;
+  if (!Number.isInteger(count) || count < 2 || count > 2000) throw new RangeError("Cached decoding requires a count from 2 to 2000");
+  const likelihoods = tracks.map(track => slotLikelihoods(
+    foldSamples(track.samples.filter(sample => sample.features), PERIOD_MS), rotation, classifier, temperature));
+  const threshold = nullThreshold(likelihoods, { limit: count });
+  const results = likelihoods.map(likelihood => {
+    const { value, margin } = decodeIndex(likelihood, count);
+    return { index: value, margin, accepted: margin > threshold };
+  });
+  const confirmed = consensusCount(likelihoods, results).count;
+  if (confirmed !== count) return { count: null, tracks: [] };
+  return {
+    count,
+    tracks: results.flatMap((light, source) => {
+      if (!light.accepted) return [];
+      onDecoded?.(source, light);
+      return [{ index: light.index, margin: light.margin,
+        samples: tracks[source].samples.map(({ time, x, y }) => ({ time, x, y })) }];
+    }),
+  };
+}
+
+/** Preserve every tracklet that contributed to current live guidance, even beyond the normal cap. */
+export function retainLiveTracks(tracks, allTracks, evidence) {
+  const retained = new Set(tracks.map(track => track.id));
+  const byId = new Map(allTracks.map(track => [track.id, track]));
+  for (const { id } of evidence) {
+    if (retained.has(id)) continue;
+    const track = byId.get(id);
+    if (!track) throw new Error(`Live tracklet ${id} is missing from the final capture`);
+    tracks.push(track);
+    retained.add(id);
+  }
+  return tracks;
+}
+
+/**
+ * Recheck live-decoded intervals against their complete color samples. Only intervals that agree
+ * with the live ID and the final count are added; full-track decodes take precedence on conflict.
+ */
+export function decodeWithLiveEvidence(tracks, evidence, { decode = decodeTracks } = {}) {
+  const decodedIds = new Set();
+  const scan = decode(tracks, { allowUnknownCount: true, onDecoded: source => decodedIds.add(tracks[source].id) });
+  if (!evidence.length) {
+    if (scan.count === null && scan.tracks.length) throw new Error("Cannot reliably determine the LED count. Film more lights for longer with their colors clearly visible.");
+    return scan;
+  }
+  const byId = new Map(tracks.map(track => [track.id, track]));
+  const candidates = [];
+  for (const entry of evidence) {
+    if (scan.count && (decodedIds.has(entry.id) || entry.count !== scan.count)) continue;
+    const track = byId.get(entry.id);
+    if (!track) throw new Error(`Live tracklet ${entry.id} is missing from the final decode`);
+    for (const { start, end } of entry.ranges) {
+      const samples = track.samples.filter(sample => sample.time >= start && sample.time <= end);
+      if (!samples.some(sample => sample.features)) throw new Error(`Live tracklet ${entry.id} has no color samples in its decoded interval`);
+      candidates.push({ id: entry.id, expected: entry.index, expectedCount: entry.count, samples });
+    }
+  }
+  if (!candidates.length) {
+    if (scan.count === null && scan.tracks.length) throw new Error("Cannot reliably determine the LED count. Film more lights for longer with their colors clearly visible.");
+    return scan;
+  }
+  const accepted = [];
+  const checked = decode(candidates, { allowUnknownCount: true, onDecoded: (source, light) => accepted.push({ source, index: light.index }) });
+  if (!checked.count || (scan.count && scan.count !== checked.count)) {
+    if (scan.count === null && scan.tracks.length) throw new Error("Cannot reliably determine the LED count. Film more lights for longer with their colors clearly visible.");
+    return scan;
+  }
+  const recovered = new Map();
+  checked.tracks.forEach((track, i) => {
+    const candidate = candidates[accepted[i].source];
+    if (accepted[i].index !== candidate.expected || candidate.expectedCount !== checked.count) return;
+    let result = recovered.get(candidate.id);
+    if (!result) recovered.set(candidate.id, result = new Map());
+    for (const sample of track.samples) {
+      const previous = result.get(sample.time);
+      if (previous === null) continue;
+      if (previous && previous.index !== track.index) result.set(sample.time, null);
+      else if (!previous || track.margin > previous.margin) result.set(sample.time, { index: track.index, margin: track.margin, sample });
+    }
+  });
+  const recoveredTracks = [];
+  for (const observations of recovered.values()) {
+    const byIndex = new Map();
+    for (const observation of observations.values()) {
+      if (!observation) continue;
+      let track = byIndex.get(observation.index);
+      if (!track) byIndex.set(observation.index, track = { index: observation.index, margin: observation.margin, samples: [] });
+      track.margin = Math.max(track.margin, observation.margin);
+      track.samples.push(observation.sample);
+    }
+    for (const track of byIndex.values()) {
+      track.samples.sort((a, b) => a.time - b.time);
+      recoveredTracks.push(track);
+    }
+  }
+  return {
+    count: scan.count || checked.count,
+    period: scan.count ? scan.period : checked.period,
+    tracks: [...(scan.count ? scan.tracks : []), ...recoveredTracks],
   };
 }
 

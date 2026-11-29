@@ -1,5 +1,6 @@
 import { html, useEffect, useRef, useState } from "../vendor/preact.js";
 import { CameraIcon, KebabMenu, SunIcon, UploadIcon } from "./widgets.js";
+import { guidanceMessage } from "../live-guidance.js";
 
 // MediaTrack exposureTime is measured in units of 100 microseconds.
 const MAX_EXPOSURE_TIME = 10000 / 60;
@@ -354,6 +355,32 @@ export function ExposureControl({ exposure, devices = [], selectedId = "", selec
     </div>`;
 }
 
+export function LiveGuidance({ live, fastMotion, motion, now = performance.now() }) {
+  const guidance = guidanceMessage(live, fastMotion);
+  return html`
+    <div class="live-guidance">
+      <div class="live-instruction" role="status">${guidance.ready ? "✓ " : ""}${guidance.instruction}</div>
+      ${guidance.detail && html`<div class="live-detail">${guidance.detail}</div>`}
+      ${live?.count && html`
+        <div class="live-count">${live.identified} / ${live.count} lights identified (estimate)</div>
+        <div class="bar" role="progressbar" aria-label="Lights identified" aria-valuemin="0"
+          aria-valuemax=${live.count} aria-valuenow=${Math.min(live.identified, live.count)}>
+          <div class="bar-fill" style=${{ width: `${Math.min(100, 100 * live.identified / live.count)}%` }}></div>
+        </div>
+        ${live.checkedAt != null && html`<div class="live-detail">Last checked ${Math.floor(Math.max(0, now - live.checkedAt) / 1000)} s ago.</div>`}
+        ${live.estimateOutdated && html`<div class="live-detail">The last check could not update the estimate.</div>`}`}
+      ${motion === "denied" && html`<div class="live-detail">Motion permission denied; visual guidance is active.</div>`}
+      ${motion === "unavailable" && html`<div class="live-detail">Motion sensors unavailable; visual guidance is active.</div>`}
+      ${live?.metrics && html`<details class="live-detail">
+        <summary>Live check timings</summary>
+        <div>Prepare ${Math.round(live.metrics.prepareMs)} ms · send ${Math.round(live.metrics.postMs)} ms</div>
+        <div>Decode ${Math.round(live.metrics.decodeMs)} ms · viewpoints ${Math.round(live.metrics.geometryMs)} ms</div>
+        <div>Total ${Math.round(live.metrics.totalMs)} ms · ${live.metrics.pending} tracklets waiting</div>
+        <div>${live.metrics.tracks} tracklets checked · ${live.metrics.decoded} decoded · ${live.metrics.anchors} calibration anchors${live.metrics.cachedCalibration ? " · calibration reused" : ""}${live.metrics.reusedPair ? " · viewpoint reused" : ""}</div>
+      </details>`}
+    </div>`;
+}
+
 /**
  * Fullscreen camera with a record button. While a file is analyzed instead, the replay of the video
  * takes the place of the camera (`replay` is the element the scan puts the video in).
@@ -364,8 +391,41 @@ export function CameraScreen({ job, onRecord, onStop, onFile, onCancel, onCamera
   const exposure = useExposure(stream, onCameraError);
   const video = useRef(null), replay = useRef(null), picker = useRef(null);
   const [elapsed, setElapsed] = useState(0);
+  const [motion, setMotion] = useState("off");
+  const [fastMotion, setFastMotion] = useState(false);
   const recording = job?.kind === "live";
 
+  const startRecording = () => {
+    const sensor = globalThis.DeviceMotionEvent;
+    if (!sensor) setMotion("unavailable");
+    else if (!sensor.requestPermission) setMotion("enabled");
+    else {
+      try {
+        sensor.requestPermission().then(permission => setMotion(permission === "granted" ? "enabled" : "denied"))
+          .catch(error => { console.warn("Motion guidance:", error); setMotion("denied"); });
+      } catch (error) {
+        console.warn("Motion guidance:", error);
+        setMotion("denied");
+      }
+    }
+    onRecord(stream);
+  };
+  useEffect(() => {
+    if (!recording || motion !== "enabled") { setFastMotion(false); return; }
+    let last = 0, lastUpdate = 0;
+    const onMotion = event => {
+      const rate = event.rotationRate;
+      const values = [rate?.alpha, rate?.beta, rate?.gamma];
+      if (!values.every(Number.isFinite)) return;
+      last = performance.now();
+      if (last - lastUpdate < 200) return;
+      lastUpdate = last;
+      setFastMotion(Math.hypot(...values) > 70);
+    };
+    const timer = setInterval(() => { if (performance.now() - last > 1500) setFastMotion(false); }, 1000);
+    window.addEventListener("devicemotion", onMotion);
+    return () => { clearInterval(timer); window.removeEventListener("devicemotion", onMotion); };
+  }, [recording, motion]);
   useEffect(() => { if (video.current) video.current.srcObject = stream; }, [stream]);
   useEffect(() => { if (error) onCameraError(error); }, [error]);
   useEffect(() => {
@@ -382,6 +442,7 @@ export function CameraScreen({ job, onRecord, onStop, onFile, onCancel, onCamera
   useEffect(() => { if (replaying) job.preview.attach(replay.current); }, [replaying]);
 
   const fraction = job?.progress?.fraction;
+  const live = job?.progress?.live;
   return html`
     <div class="screen camera">
       ${replaying
@@ -410,10 +471,11 @@ export function CameraScreen({ job, onRecord, onStop, onFile, onCancel, onCamera
           <div class="bottom-bar">
             ${!recording && warning && html`<div class="camera-warning" role="status">${warning}</div>`}
             ${!recording && html`<${ExposureControl} exposure=${exposure} devices=${devices} selectedId=${selectedId} select=${select} />`}
+            ${recording && html`<${LiveGuidance} live=${live} fastMotion=${fastMotion} motion=${motion} />`}
             <button class="record ${recording ? "recording" : ""}" aria-label=${recording ? "Stop" : "Record"}
               disabled=${!stream}
-              onClick=${() => recording ? onStop() : onRecord(stream)}><span></span></button>
-            <div class="hint">${recording ? "Move around the lights, then tap to stop" : stream ? "Film the lights from several sides" : ""}</div>
+              onClick=${() => recording ? onStop() : startRecording()}><span></span></button>
+            <div class="hint">${recording ? "Tap to stop and process" : stream ? "Tap to start scanning" : ""}</div>
           </div>`}
     </div>`;
 }
