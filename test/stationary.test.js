@@ -8,7 +8,7 @@ import { nodePool } from "../scripts/node-pool.js";
 import { scanMoving, scanStationary } from "../web/scan.js";
 import { framesFromTracks, modelToJson, reconstruct } from "../web/reconstruct.js";
 import { MAX_BUNDLE_POINTS } from "../web/config.js";
-import { toHpp } from "../web/ui/export.js";
+import { toHyperion } from "../web/ui/export.js";
 
 const video = fileURLToPath(new URL("./test_data/protocolv2.mp4", import.meta.url));
 const annotationFile = fileURLToPath(new URL("./test_data/protocolv2.leds.json", import.meta.url));
@@ -139,9 +139,10 @@ test("uses a labeled single-view projection when rotation cannot establish depth
   assert.equal(json.kind, "projection");
   assert.equal(json.medianError, null);
   assert.equal(json.decodedCount, 20);
-  const header = toHpp(json);
-  assert.match(header, /Approximate single-view projection/);
-  assert.match(header, /NAN, NAN, NAN.*20/);
+  const hyperion = toHyperion(json);
+  assert.match(hyperion, /^PixelMap ledsterMap = \{/);
+  assert.doesNotMatch(hyperion, /NaN|NAN/);
+  assert.equal((hyperion.match(/\.x = /g) ?? []).length, 21);
 });
 
 test("does not produce a projection when no lights were decoded", () => {

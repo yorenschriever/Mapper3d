@@ -1,5 +1,5 @@
 import { html, useEffect, useMemo, useRef, useState } from "../vendor/preact.js";
-import { download, toHpp } from "./export.js";
+import { download, toHyperion, toPixelblaze } from "./export.js";
 import { createModelView, prepareModel } from "./model-view.js";
 import { BackIcon, DownloadIcon, KebabMenu } from "./widgets.js";
 
@@ -22,7 +22,8 @@ export function ModelScreen({ model: raw, onBack }) {
     { label: "Camera path", ...toggle("cameras") },
     "-",
     { label: "Export JSON", icon: html`<${DownloadIcon} />`, onSelect: () => download("mapper3d-model.json", JSON.stringify(raw), "application/json") },
-    { label: "Export HPP", icon: html`<${DownloadIcon} />`, onSelect: () => download("led_positions.hpp", toHpp(raw), "text/plain") },
+    { label: "Export Hyperion", icon: html`<${DownloadIcon} />`, onSelect: () => download("ledsterMap.hpp", toHyperion(raw), "text/plain") },
+    { label: "Export Pixelblaze Map", icon: html`<${DownloadIcon} />`, onSelect: () => download("pixelblaze-map.json", toPixelblaze(raw), "application/json") },
   ];
   return html`
     <div class="screen model">
