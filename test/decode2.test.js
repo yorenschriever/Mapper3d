@@ -86,13 +86,44 @@ test("decodes a count above 2000 using the fixed 60 ms period", () => {
     }
     return { samples };
   });
-  const sources = [];
-  const result = decodeTracks(tracks, { onDecoded: (source, light) => sources.push([source, light.index]) });
+  const sources = [], progress = [];
+  const result = decodeTracks(tracks, { onDecoded: (source, light) => sources.push([source, light.index]),
+    onProgress: fraction => progress.push(fraction) });
   assert.equal(result.count, 2001);
   assert.equal(result.period, 60);
   assert.deepEqual([...new Set(result.tracks.map(t => t.index))].sort((a, b) => a - b),
     Array.from({ length: 8 }, (_, i) => i));
   assert.deepEqual(sources.sort((a, b) => a[0] - b[0]), tracks.map((_, i) => [i, i]));
+  assert.ok(progress.length > 20);
+  assert.ok(progress.every((value, i) => value >= 0 && value <= 1 && (!i || value >= progress[i - 1])));
+  assert.equal(progress.at(-1), 1);
+});
+
+test("solve worker reports monotonic progress until the model is ready", async () => {
+  const colors = [[1, 0, 0], [0, 1, 0], [0, 0, 1], [.707, .707, 0], [.707, 0, .707]];
+  const tracks = Array.from({ length: 8 }, (_, id) => {
+    const word = frameColors(id, 20);
+    return { id, samples: Array.from({ length: 240 }, (_, i) => {
+      const time = i * 1000 / 60, color = colors[word[Math.floor(time / 60) % word.length]];
+      return { time, x: id * 20, y: 100, features: [...color, 0, ...color, ...color] };
+    }) };
+  });
+  const messages = [], previousSelf = globalThis.self;
+  globalThis.self = { postMessage: message => messages.push(message) };
+  try {
+    await import("../web/solve-worker.js");
+    globalThis.self.onmessage({ data: { tracks, width: 1280, height: 720 } });
+  } finally {
+    if (previousSelf === undefined) delete globalThis.self;
+    else globalThis.self = previousSelf;
+  }
+  assert.equal(messages.find(message => message.error)?.error, undefined);
+  assert.equal(messages.at(-1).model.count, 20);
+  const progress = messages.filter(message => message.progress !== undefined).map(message => message.progress);
+  assert.ok(progress.length >= 2);
+  assert.equal(progress[0], 0);
+  assert.equal(progress.at(-1), 1);
+  assert.ok(progress.slice(0, -1).every((value, i) => value < 1 && (!i || value >= progress[i - 1])));
 });
 
 test("debug tracklets include discarded tracks and match the production retention order", async () => {

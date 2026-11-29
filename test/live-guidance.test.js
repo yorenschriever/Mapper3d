@@ -217,7 +217,9 @@ test("final decoding recovers only live intervals independently confirmed with t
   const tracks = [1, 2, 3, 4].map(id => ({ id, samples: [0, 1, 2, 3].map(time => ({ time, features: [id] })) }));
   const evidence = tracks.map(({ id }) => ({ id, index: id, count: 50,
     ranges: [{ start: 0, end: 2 }, { start: 1, end: 3 }] }));
-  const decode = (input, { onDecoded }) => {
+  const decode = (input, { onDecoded, onProgress }) => {
+    onProgress?.(0.5);
+    onProgress?.(1);
     if (input === tracks) {
       onDecoded(0, { index: 9, margin: 3 });
       return { count: 50, period: 60, tracks: [{ index: 9, margin: 3, samples: tracks[0].samples }] };
@@ -229,8 +231,10 @@ test("final decoding recovers only live intervals independently confirmed with t
     });
     return { count: 50, period: 60, tracks: result };
   };
-  const result = decodeWithLiveEvidence(tracks, evidence, { decode });
+  const progress = [];
+  const result = decodeWithLiveEvidence(tracks, evidence, { decode, onProgress: value => progress.push(value) });
   assert.deepEqual(result.tracks.map(track => track.index), [9, 2, 4]);
+  assert.deepEqual(progress, [0.4, 0.8, 0.9, 1, 1]);
   assert.deepEqual(result.tracks[1].samples.map(sample => sample.time), [0, 1, 2, 3]);
   const wrongCount = (input, options) => {
     const result = decode(input, options);

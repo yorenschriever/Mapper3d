@@ -71,7 +71,7 @@ export function findStartingPair(frames, { width, height, focal = 0.66 * width, 
   return startingPair(frames, chosen, { width, height, focal, random });
 }
 
-function startingPair(frames, chosen, { width, height, focal, random }) {
+function startingPair(frames, chosen, { width, height, focal, random, onProgress }) {
   const cx = width / 2, cy = height / 2;
   // Initial pair: many shared lights, a visible disparity, and a pose that explains the points well.
   // Pure rotation and flat scenes give inconsistent poses, which the reprojection check rejects.
@@ -82,7 +82,7 @@ function startingPair(frames, chosen, { width, height, focal, random }) {
     { minShared: 6, minDisparity: 5, minWide: 5, maxRms: 6 },
   ];
   let pair = null, relative = null, mostShared = 0, mostDisparity = 0;
-  for (const level of levels) {
+  for (const [levelIndex, level] of levels.entries()) {
     if (pair) break;
     for (let a = 0; a < frames.length; a += 2) {
     for (const gap of [6, 12, 24, 40, 60, 90, 130, 200]) {
@@ -102,8 +102,11 @@ function startingPair(frames, chosen, { width, height, focal, random }) {
       const score = wide * Math.min(disparity, 150) / (1 + rms);
       if (!pair || score > pair.score) { pair = { a, b, score, shared, rms }; relative = pose; }
     }
+    const start = 1 - 0.15 ** levelIndex, span = 0.85 * 0.15 ** levelIndex;
+    onProgress?.(start + span * Math.min(1, (a + 2) / frames.length));
     }
   }
+  onProgress?.(1);
   return { pair, relative, mostShared, mostDisparity };
 }
 
@@ -156,7 +159,8 @@ export function reconstruct(frames, { width, height, focal = 0.66 * width, log =
   onStage("Finding a starting viewpoint");
   const reused = reuseStartingPair(frames, chosen, initialPair, { width, height, focal });
   if (reused) log("using validated live starting pair");
-  const { pair, relative, mostShared, mostDisparity } = reused ?? startingPair(frames, chosen, { width, height, focal, random });
+  const { pair, relative, mostShared, mostDisparity } = reused ?? startingPair(frames, chosen,
+    { width, height, focal, random, onProgress: fraction => onProgress(0.18 * fraction) });
   if (!pair) {
     const decoded = new Set(chosen.flatMap(c => [...c.keys()])).size;
     const reference = allChosen.reduce((best, frame) => frame.size > best.size ? frame : best, new Map());
@@ -174,7 +178,7 @@ export function reconstruct(frames, { width, height, focal = 0.66 * width, log =
   }
   log(`initial pair frames ${pair.a},${pair.b}: ${pair.shared.length} shared, ${relative.ids.length} inliers, rms ${pair.rms.toFixed(2)}px`);
 
-  onProgress(0.1);
+  onProgress(0.18);
   const cameras = new Map();   // frame index -> {r, t}
   const points = new Map();    // light index -> [x, y, z]
   cameras.set(pair.a, { r: [0, 0, 0], t: [0, 0, 0] });
@@ -206,9 +210,11 @@ export function reconstruct(frames, { width, height, focal = 0.66 * width, log =
     }
     return bestViews;
   };
-  const triangulateNew = (observations = chosen) => {
+  const triangulateNew = (observations = chosen, progress) => {
     const ids = new Set(frames.flatMap((_, k) => cameras.has(k) ? [...observations[k].keys()] : []));
+    let completed = 0;
     for (const id of ids) {
+      progress?.(completed++ / ids.size);
       if (points.has(id)) continue;
       const views = consistentViews(id);
       if (views.length < 2) continue;
@@ -226,7 +232,7 @@ export function reconstruct(frames, { width, height, focal = 0.66 * width, log =
       if (good >= Math.max(2, views.length * 0.7) && angle > 0.04) points.set(id, X);
     }
   };
-  const adjust = (iterations, refineFocal = false) => {
+  const adjust = (iterations, refineFocal = false, progress) => {
     const order = [...cameras.keys()].sort((a, b) => a - b);
     const camIndex = new Map(order.map((k, i) => [k, i]));
     const ids = [...points.keys()], pointIndex = new Map(ids.map((id, i) => [id, i]));
@@ -236,7 +242,7 @@ export function reconstruct(frames, { width, height, focal = 0.66 * width, log =
     const observations = [];
     for (const k of order) for (const [id, o] of chosen[k]) if (pointIndex.has(id)) observations.push({ c: camIndex.get(k), p: pointIndex.get(id), x: o.x, y: o.y });
     const cams = order.map(k => cameras.get(k)), pts = ids.map(id => points.get(id));
-    const result = bundleAdjust(cams, pts, observations, f, cx, cy, { iterations, refineFocal });
+    const result = bundleAdjust(cams, pts, observations, f, cx, cy, { iterations, refineFocal, onProgress: progress });
     order.forEach((k, i) => cameras.set(k, cams[i]));
     ids.forEach((id, i) => points.set(id, pts[i]));
     f = result.focal;
@@ -270,7 +276,7 @@ export function reconstruct(frames, { width, height, focal = 0.66 * width, log =
 
   triangulateNew();
   log(`initial points: ${points.size}`);
-  adjust(15);
+  adjust(15, false, fraction => onProgress(0.18 + 0.02 * fraction));
   onProgress(0.2);
 
   const register = k => {
@@ -295,16 +301,18 @@ export function reconstruct(frames, { width, height, focal = 0.66 * width, log =
     cameras.set(k, camera);
     return true;
   };
-  const sweep = indices => {
+  const sweep = (indices, progress) => {
     let added = 0;
-    for (const k of indices) {
+    for (const [i, k] of indices.entries()) {
       if (cameras.has(k)) continue;
       if (register(k)) {
         added++;
         triangulateNew();
-        if (added % 10 === 0) adjust(6);
+        if (added % 10 === 0) adjust(6, false, fraction => progress?.((i + 0.5 + 0.5 * fraction) / indices.length));
       }
+      progress?.((i + 1) / indices.length);
     }
+    progress?.(1);
     return added;
   };
   onStage("Registering camera viewpoints");
@@ -313,34 +321,36 @@ export function reconstruct(frames, { width, height, focal = 0.66 * width, log =
     const pending = frames.map((_, k) => k).filter(k => !cameras.has(k)).sort((a, b) => distance(a) - distance(b));
     const before = cameras.size;
     // Frames next to registered ones are tried first, and each success makes the next one easier.
-    const added = sweep(pending);
+    const start = 1 - 0.15 ** round, span = 0.85 * 0.15 ** round;
+    const added = sweep(pending, fraction => onProgress(0.2 + 0.44 * (start + span * 0.9 * fraction ** 2)));
     log(`round ${round}: +${added} cameras, ${cameras.size}/${frames.length}, ${points.size} points`);
-    onProgress(0.2 + 0.6 * cameras.size / frames.length);
     if (cameras.size === before) break;
-    adjust(8);
+    adjust(8, false, fraction => onProgress(0.2 + 0.44 * (start + span * (0.9 + 0.1 * fraction))));
   }
+  onProgress(0.64);
   onStage("Refining camera and light positions");
-  let rms = adjust(20, true);
+  let rms = adjust(20, true, fraction => onProgress(0.64 + 0.12 * fraction));
   for (let i = 0; i < 2; i++) {
     const changed = reselect();
-    rms = adjust(15, true);
+    rms = adjust(15, true, fraction => onProgress(0.76 + 0.085 * (i + fraction)));
     log(`reselect ${changed}, rms ${rms.toFixed(2)}px, focal ${f.toFixed(0)}`);
-    onProgress(0.8 + 0.05 * (i + 1));
   }
+  onProgress(0.93);
   // Focal refinement can make previously rejected camera poses registerable.
   onStage("Registering remaining viewpoints");
   for (let round = 0; round < 8; round++) {
     const distance = k => Math.min(...[...cameras.keys()].map(c => Math.abs(c - k)));
     const pending = frames.map((_, k) => k).filter(k => !cameras.has(k)).sort((a, b) => distance(a) - distance(b));
-    const added = sweep(pending);
+    const start = 1 - 0.15 ** round, span = 0.85 * 0.15 ** round;
+    const added = sweep(pending, fraction => onProgress(0.93 + 0.05 * (start + span * 0.7 * fraction)));
     log(`refined focal round ${round}: +${added} cameras, ${cameras.size}/${frames.length}, ${points.size} points`);
     if (!added) break;
-    rms = adjust(15, true);
-    if (reselect()) rms = adjust(15, true);
-    onProgress(0.9 + 0.09 * cameras.size / frames.length);
+    rms = adjust(15, true, fraction => onProgress(0.93 + 0.05 * (start + span * (0.7 + 0.15 * fraction))));
+    if (reselect()) rms = adjust(15, true, fraction => onProgress(0.93 + 0.05 * (start + span * (0.85 + 0.15 * fraction))));
   }
+  onProgress(0.98);
   onStage("Finalizing the model");
-  triangulateNew(allChosen);
+  triangulateNew(allChosen, fraction => onProgress(0.98 + 0.015 * fraction));
   reselect(allChosen);
   const finalErrors = errors();
   onProgress(1);

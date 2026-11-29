@@ -123,15 +123,23 @@ export function repeatScore(samples, lag, step = 8) {
  * `onDecoded`, if supplied, receives the input track index and the accepted decoding.
  * `initialCalibration` selects the tracks used for the initial color calibration.
  */
-export function decodeTracks(tracks, { onDecoded, onCalibration, allowUnknownCount = false, initialCalibration = null, ...options } = {}) {
-  if (!tracks.length) return { count: 0, period: 0, tracks: [] };
+export function decodeTracks(tracks, { onDecoded, onCalibration, onProgress, allowUnknownCount = false, initialCalibration = null, ...options } = {}) {
+  if (!tracks.length) { onProgress?.(1); return { count: 0, period: 0, tracks: [] }; }
   const all = tracks.map((t, k) => ({ k, samples: t.samples.filter(s => s.features) }));
-  const scores = all.map(({ samples }) => repeatScore(samples, PERIOD_MS * FRAME_SLOTS));
+  const scores = all.map(({ samples }, i) => {
+    const score = repeatScore(samples, PERIOD_MS * FRAME_SLOTS);
+    onProgress?.(0.03 * (i + 1) / all.length);
+    return score;
+  });
   // Tracklets that repeat with the code period may fill indices that no confident light has.
   const fillFrom = all.map((_, i) => i).filter(i => scores[i] >= 0.2);
+  let runCount = 0;
   const run = (kept, calibrateOn = null) => {
+    const start = 1 - 0.97 * 0.1 ** runCount;
+    const end = 1 - 0.97 * 0.1 ** (runCount + 1);
+    runCount++;
     const result = decodeStationaryLights(kept.map(t => t.samples), {
-      ...options, calibrateOn, fillFrom,
+      ...options, calibrateOn, fillFrom, onProgress: fraction => onProgress?.(start + (end - start) * fraction),
     });
     return { result, kept, accepted: result.lights.filter(l => l.accepted).length };
   };
@@ -155,7 +163,7 @@ export function decodeTracks(tracks, { onDecoded, onCalibration, allowUnknownCou
     throw new Error("Cannot reliably determine the LED count. Film more lights for longer with their colors clearly visible.");
   }
   onCalibration?.(best.result);
-  return {
+  const result = {
     count: best.result.count,
     period: best.result.period,
     tracks: best.result.lights.flatMap((light, i) => {
@@ -169,6 +177,8 @@ export function decodeTracks(tracks, { onDecoded, onCalibration, allowUnknownCou
       }];
     }),
   };
+  onProgress?.(1);
+  return result;
 }
 
 /** Decode against a previously established color model, retaining the usual shuffled-slot confidence test. */
@@ -213,11 +223,14 @@ export function retainLiveTracks(tracks, allTracks, evidence) {
  * Recheck live-decoded intervals against their complete color samples. Only intervals that agree
  * with the live ID and the final count are added; full-track decodes take precedence on conflict.
  */
-export function decodeWithLiveEvidence(tracks, evidence, { decode = decodeTracks } = {}) {
+export function decodeWithLiveEvidence(tracks, evidence, { decode = decodeTracks, onProgress } = {}) {
   const decodedIds = new Set();
-  const scan = decode(tracks, { allowUnknownCount: true, onDecoded: source => decodedIds.add(tracks[source].id) });
+  const firstShare = evidence.length ? 0.8 : 1;
+  const scan = decode(tracks, { allowUnknownCount: true, onProgress: fraction => onProgress?.(firstShare * fraction),
+    onDecoded: source => decodedIds.add(tracks[source].id) });
   if (!evidence.length) {
     if (scan.count === null && scan.tracks.length) throw new Error("Cannot reliably determine the LED count. Film more lights for longer with their colors clearly visible.");
+    onProgress?.(1);
     return scan;
   }
   const byId = new Map(tracks.map(track => [track.id, track]));
@@ -234,12 +247,15 @@ export function decodeWithLiveEvidence(tracks, evidence, { decode = decodeTracks
   }
   if (!candidates.length) {
     if (scan.count === null && scan.tracks.length) throw new Error("Cannot reliably determine the LED count. Film more lights for longer with their colors clearly visible.");
+    onProgress?.(1);
     return scan;
   }
   const accepted = [];
-  const checked = decode(candidates, { allowUnknownCount: true, onDecoded: (source, light) => accepted.push({ source, index: light.index }) });
+  const checked = decode(candidates, { allowUnknownCount: true, onProgress: fraction => onProgress?.(firstShare + (1 - firstShare) * fraction),
+    onDecoded: (source, light) => accepted.push({ source, index: light.index }) });
   if (!checked.count || (scan.count && scan.count !== checked.count)) {
     if (scan.count === null && scan.tracks.length) throw new Error("Cannot reliably determine the LED count. Film more lights for longer with their colors clearly visible.");
+    onProgress?.(1);
     return scan;
   }
   const recovered = new Map();
@@ -270,6 +286,7 @@ export function decodeWithLiveEvidence(tracks, evidence, { decode = decodeTracks
       recoveredTracks.push(track);
     }
   }
+  onProgress?.(1);
   return {
     count: scan.count || checked.count,
     period: scan.count ? scan.period : checked.period,

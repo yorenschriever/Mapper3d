@@ -251,7 +251,7 @@ export function refineCamera(camera, focal, cx, cy, observations, { iterations =
  * system over points is small for strings of a few hundred lights.
  * observations: [{c, p, x, y}]. Camera 0 is held fixed. Mutates cameras/points; returns {focal, rms}.
  */
-export function bundleAdjust(cameras, points, observations, focal, cx, cy, { iterations = 25, refineFocal = false, delta = 4 } = {}) {
+export function bundleAdjust(cameras, points, observations, focal, cx, cy, { iterations = 25, refineFocal = false, delta = 4, onProgress } = {}) {
   const C = cameras.length, P = points.length, G = 3 * P + 1;
   const used = new Set(observations.map(o => o.p));
   const evaluate = (cams, pts, f) => {
@@ -349,7 +349,9 @@ export function bundleAdjust(cameras, points, observations, focal, cx, cy, { ite
         focal = f; current = trial; lambda = Math.max(1e-9, lambda / 3); improved = true;
       } else lambda *= 4;
     }
+    onProgress?.((it + 1) / iterations);
     if (!improved) break;
   }
+  onProgress?.(1);
   return { focal, rms: current.rms };
 }

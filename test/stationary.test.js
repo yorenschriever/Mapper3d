@@ -106,11 +106,15 @@ test("reconstructs lights outside the bundle-adjustment subset", { timeout: 1200
     }]]));
     return { time: k * 100, observations };
   });
-  const logs = [];
-  const model = reconstruct(frames, { width, height, focal, log: message => logs.push(message) });
+  const logs = [], progress = [];
+  const model = reconstruct(frames, { width, height, focal, log: message => logs.push(message),
+    onProgress: fraction => progress.push(fraction) });
   assert.ok(logs.includes(`bundle adjustment: ${Math.min(MAX_BUNDLE_POINTS, points.length)} selected lights`));
   assert.equal(model.points.size, points.length);
   assert.ok(model.medianError < 1, `median reprojection error ${model.medianError}`);
+  assert.ok(progress.length > 20);
+  assert.ok(progress.every((value, i) => value >= 0 && value <= 1 && (!i || value >= progress[i - 1])));
+  assert.equal(progress.at(-1), 1);
 });
 
 test("uses a labeled single-view projection when rotation cannot establish depth", () => {
@@ -123,8 +127,11 @@ test("uses a labeled single-view projection when rotation cannot establish depth
       return [id, [{ x: width / 2 + focal * X / Z, y: height / 2 + focal * y / Z, margin: 10 }]];
     })),
   }));
-  const model = reconstruct(frames, { width, height, focal });
+  const progress = [];
+  const model = reconstruct(frames, { width, height, focal, onProgress: fraction => progress.push(fraction) });
   assert.equal(model.kind, "projection");
+  assert.equal(progress.at(-1), 1);
+  assert.ok(progress.every((value, i) => !i || value >= progress[i - 1]));
   assert.equal(model.points.size, 20);
   assert.equal(model.cameras.length, 0);
   assert.ok([...model.points.values()].every(p => p[2] === 0));

@@ -46,7 +46,8 @@ HTTP on localhost, use `npm run serve -- --http` and open
 1. **Camera:** tap record to start scanning and again to stop. The menu also
    offers **Upload video**; the video replays while its frames are analyzed.
 2. **Processing:** decoding and reconstruction run off the UI thread. The
-   displayed percentage is approximate.
+   displayed percentage is an approximate, workload-weighted estimate based on
+   two sample recordings; it can vary with the device and scene.
 3. **Model:** drag to rotate, pinch or wheel to zoom, shift-drag or use two
    fingers to pan, and tap a light to identify it. The menu toggles the string,
    indices and camera path and exports JSON or a C++ header. The header has

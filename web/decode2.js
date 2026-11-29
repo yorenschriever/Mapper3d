@@ -38,7 +38,7 @@ export function foldSamples(samples, period) {
   return sums.map((sum, bin) => counts[bin] ? Array.from(sum, v => v / counts[bin]) : null);
 }
 
-export function kmeans(points, k, random, iterations = 30, init = null) {
+export function kmeans(points, k, random, iterations = 30, init = null, onProgress) {
   const centers = init ? init.map(c => [...c]) : [points[Math.floor(random() * points.length)]];
   while (centers.length < k) {
     const d = points.map(p => Math.min(...centers.map(c => distance2(p, c))));
@@ -59,6 +59,7 @@ export function kmeans(points, k, random, iterations = 30, init = null) {
       const members = points.filter((_, i) => labels[i] === j);
       if (members.length) centers[j] = members[0].map((_, d) => members.reduce((s, m) => s + m[d], 0) / members.length);
     }
+    onProgress?.((it + 1) / iterations);
   }
   return { centers, labels, inertia };
 }
@@ -122,7 +123,7 @@ function descriptorHue(f) {
  * and does not depend on a lucky random start. Returns a k-means result whose clusters are in
  * COLOR_HUES order (cluster j is color j), or null when there are too few colorful points.
  */
-export function hueModel(points, random) {
+export function hueModel(points, random, onProgress) {
   const colorful = points.filter(p => descriptorHue(p).share > 0.3);
   if (colorful.length < 3 * COLOR_COUNT) return null;
   const hues = colorful.map(p => descriptorHue(p).hue);
@@ -141,7 +142,7 @@ export function hueModel(points, random) {
     const pool = members.length ? members : colorful;
     return pool[0].map((_, d) => pool.reduce((sum, m) => sum + m[d], 0) / pool.length);
   });
-  return kmeans(points, COLOR_COUNT, random, 30, init);
+  return kmeans(points, COLOR_COUNT, random, 30, init, onProgress);
 }
 
 const PERMUTATIONS = (function permute(items) {
@@ -171,19 +172,24 @@ function nearest(point, centers) {
  * The first `searchLights` entries are used for the search, so put the most reliable lights first.
  * Returns { rotation, assignment (cluster -> color), centers, score }.
  */
-export function findCalibration(folds, { restarts = 6, searchLights = 12, seed = 1 } = {}) {
+export function findCalibration(folds, { restarts = 6, searchLights = 12, seed = 1, onProgress } = {}) {
   const random = mulberry(seed);
   const points = folds.flatMap(f => f.filter(Boolean));
+  // Clustering scales with all tracks; the rotation search uses only a small subset.
+  const clusterShare = Math.max(0.15, folds.length / (folds.length + 180));
   let model = null;
   for (let r = 0; r < restarts; r++) {
-    const result = kmeans(points, COLOR_COUNT, random);
+    const result = kmeans(points, COLOR_COUNT, random, 30, null,
+      fraction => onProgress?.(clusterShare * (r + fraction) / (restarts + 1)));
     if (!model || result.inertia < model.inertia) model = result;
   }
   // Candidate cluster sets: the best random k-means and the hue-ordered one; the code decides.
-  const models = [model, hueModel(points, random)].filter(Boolean);
+  const models = [model, hueModel(points, random,
+    fraction => onProgress?.(clusterShare * (restarts + fraction) / (restarts + 1)))].filter(Boolean);
+  onProgress?.(clusterShare);
   const subset = folds.slice(0, searchLights);
   let best = { score: -1 };
-  for (const candidate of models) {
+  for (const [modelIndex, candidate] of models.entries()) {
     const agreements = new Map();
     for (let rotation = 0; rotation < BINS; rotation++) {
       const clusters = subset.map(folded => Array.from({ length: INDEX_SYMBOLS * 2 }, (_, s) => {
@@ -205,6 +211,7 @@ export function findCalibration(folds, { restarts = 6, searchLights = 12, seed =
         }
         if (score > best.score) best = { score, rotation, assignment: permutation, centers: candidate.centers };
       }
+      onProgress?.(clusterShare + (1 - clusterShare) * (modelIndex * BINS + rotation + 1) / (models.length * BINS));
     }
   }
   return best;
@@ -361,14 +368,15 @@ export function consensusCount(likelihoods, results) {
 }
 
 /** Margin threshold above which a decode is trusted: a high quantile of margins on shuffled slots. */
-export function nullThreshold(allLikelihoods, { shuffles = 4, quantile = 0.999, seed = 7, limit = 10000 } = {}) {
+export function nullThreshold(allLikelihoods, { shuffles = 4, quantile = 0.999, seed = 7, limit = 10000, onProgress } = {}) {
   const random = mulberry(seed), margins = [];
-  for (const l of allLikelihoods) {
+  for (const [i, l] of allLikelihoods.entries()) {
     for (let r = 0; r < shuffles; r++) {
       const order = [...l.slice(0, 20)];
       for (let i = order.length - 1; i > 0; i--) { const j = Math.floor(random() * (i + 1)); [order[i], order[j]] = [order[j], order[i]]; }
       margins.push(decodeIndex([...order, ...l.slice(20)], limit).margin);
     }
+    onProgress?.((i + 1) / allLikelihoods.length);
   }
   margins.sort((a, b) => a - b);
   return margins[Math.min(margins.length - 1, Math.floor(quantile * margins.length))];
@@ -379,19 +387,27 @@ export function nullThreshold(allLikelihoods, { shuffles = 4, quantile = 0.999, 
  * lights: array of sample lists [{time, features}] (time in ms).
  * Returns { period, count, lights: [{ index, margin, accepted }] }.
  */
-export function decodeStationaryLights(lights, { temperature = 3, rounds = 5, calibrateOn = null, fillFrom = null, maxFill = 2 } = {}) {
+export function decodeStationaryLights(lights, { temperature = 3, rounds = 5, calibrateOn = null, fillFrom = null, maxFill = 2, onProgress } = {}) {
   const period = PERIOD_MS;
-  const folds = lights.map(samples => foldSamples(samples, period));
+  const folds = lights.map((samples, i) => {
+    const folded = foldSamples(samples, period);
+    onProgress?.(0.02 * (i + 1) / lights.length);
+    return folded;
+  });
   // The color calibration may rely on a trusted subset while every light is decoded with the result.
   const trusted = calibrateOn ? calibrateOn.map(i => folds[i]) : folds;
-  const calibration = findCalibration(trusted);
+  onProgress?.(0.02);
+  const calibration = findCalibration(trusted, { onProgress: fraction => onProgress?.(0.02 + 0.58 * fraction) });
   let classifier = ColorClassifier.fromCenters(calibration.centers, calibration.assignment, trusted);
   let results = [], count = null, previous = null;
   for (let round = 0; round <= rounds; round++) {
     const likelihoods = folds.map(f => slotLikelihoods(f, calibration.rotation, classifier, temperature));
-    const threshold = nullThreshold(likelihoods);
-    results = likelihoods.map(l => {
+    const start = 0.6 + 0.35 * (1 - 0.5 ** round);
+    const span = 0.35 * 0.5 ** (round + 1);
+    const threshold = nullThreshold(likelihoods, { onProgress: fraction => onProgress?.(start + span * 0.8 * fraction) });
+    results = likelihoods.map((l, i) => {
       const { value, margin } = decodeIndex(l);
+      onProgress?.(start + span * (0.8 + 0.2 * (i + 1) / likelihoods.length));
       return { index: value, margin, accepted: margin > threshold };
     });
     count = consensusCount(likelihoods, results).count;
@@ -414,8 +430,11 @@ export function decodeStationaryLights(lights, { temperature = 3, rounds = 5, ca
   }
   if (count >= 2 && count <= 2000) {
     const likelihoods = folds.map(f => slotLikelihoods(f, calibration.rotation, classifier, temperature));
-    restrictToCount(results, likelihoods, count, fillFrom, maxFill);
+    onProgress?.(0.95);
+    restrictToCount(results, likelihoods, count, fillFrom, maxFill,
+      fraction => onProgress?.(0.95 + 0.05 * fraction));
   }
+  onProgress?.(1);
   return { period, rotation: calibration.rotation, count, calibrationScore: calibration.score, classifier, lights: results };
 }
 
@@ -426,12 +445,13 @@ export function decodeStationaryLights(lights, { temperature = 3, rounds = 5, ca
  * lights that may be used, default all), at most `maxFill` per index, and only when the missing
  * index is the light's top choice with a margin above a looser threshold. Edits `results` in place.
  */
-function restrictToCount(results, likelihoods, count, fillFrom, maxFill) {
-  const strict = nullThreshold(likelihoods, { limit: count });
-  const loose = nullThreshold(likelihoods, { limit: count, quantile: 0.95 });
-  const ranked = likelihoods.map(l => {
+function restrictToCount(results, likelihoods, count, fillFrom, maxFill, onProgress) {
+  const strict = nullThreshold(likelihoods, { limit: count, onProgress: fraction => onProgress?.(0.4 * fraction) });
+  const loose = nullThreshold(likelihoods, { limit: count, quantile: 0.95, onProgress: fraction => onProgress?.(0.4 + 0.4 * fraction) });
+  const ranked = likelihoods.map((l, i) => {
     const scores = indexScores(l, count);
     const order = scores.map((v, i) => [v, i]).sort((a, b) => b[0] - a[0]);
+    onProgress?.(0.8 + 0.2 * (i + 1) / likelihoods.length);
     return { scores, best: order[0][1], margin: order[0][0] - order[1][0] };
   });
   ranked.forEach((r, i) => {
