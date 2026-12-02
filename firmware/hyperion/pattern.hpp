@@ -4,7 +4,6 @@
 #include <vector>
 #include <stdint.h>
 
-
 // Mapper3D protocol v2 encoder: every LED repeats a frame of 28 colors, 60 ms each.
 // Two colors form a GF(23) symbol; 10 symbols encode the LED index, 4 the LED count.
 class SymbolEncoderPattern : public Pattern<RGB>
@@ -16,12 +15,14 @@ class SymbolEncoderPattern : public Pattern<RGB>
     static constexpr int FRAME_SYMBOLS = 28;
     static constexpr int MAX_LEDS = 10000;
     static constexpr int SYMBOL_PERIOD_MS = 60;
-    static constexpr int BRIGHTNESS = 128;
     static constexpr int FLASH_MS = 350;
 
     std::vector<uint8_t> words; // width * CODE_WORDS
     int encodedWidth = -1;
-    long long startMs = -1;
+    unsigned long startMs = 0;
+    bool started = false;
+    RGB flashColor[3]; // startup sequence
+    RGB symbolColor[5]; // red, green, blue, yellow, magenta
 
     static void evaluate(unsigned int value, uint8_t *symbols, int length, const uint8_t *offset)
     {
@@ -52,9 +53,26 @@ class SymbolEncoderPattern : public Pattern<RGB>
     }
 
 public:
-    SymbolEncoderPattern()
+    // brightness (0-255) is the level of each lit color channel
+    SymbolEncoderPattern(uint8_t brightness = 128)
     {
         this->name = "Symbol encoder";
+
+        const RGB red(brightness, 0, 0);
+        const RGB green(0, brightness, 0);
+        const RGB blue(0, 0, brightness);
+        const RGB yellow(brightness, brightness, 0);
+        const RGB magenta(brightness, 0, brightness);
+
+        symbolColor[0] = red;
+        symbolColor[1] = green;
+        symbolColor[2] = blue;
+        symbolColor[3] = yellow;
+        symbolColor[4] = magenta;
+
+        flashColor[0] = red;
+        flashColor[1] = green;
+        flashColor[2] = blue;
     }
 
     inline void Calculate(RGB *pixels, int width, bool active, Params *params) override
@@ -62,19 +80,18 @@ public:
         if (!active || width <= 0 || width > MAX_LEDS)
             return;
 
-        // Derive the slot from wall-clock time so the 60fps output holds each symbol for 60 ms
-        long long ms = std::chrono::duration_cast<std::chrono::milliseconds>(
-                           std::chrono::steady_clock::now().time_since_epoch())
-                           .count();
+        unsigned long now = Utils::millis();
 
         // Startup flash: red, green, blue for 350 ms each to verify the color order
-        if (startMs < 0)
-            startMs = ms;
-        long long elapsed = ms - startMs;
+        if (!started)
+        {
+            startMs = now;
+            started = true;
+        }
+        unsigned long elapsed = now - startMs;
         if (elapsed < 3 * FLASH_MS)
         {
-            int c = (int)(elapsed / FLASH_MS);
-            RGB flash(c == 0 ? BRIGHTNESS : 0, c == 1 ? BRIGHTNESS : 0, c == 2 ? BRIGHTNESS : 0);
+            RGB flash = flashColor[elapsed / FLASH_MS];
             for (int index = 0; index < width; index++)
                 pixels[index] = flash;
             return;
@@ -83,16 +100,16 @@ public:
         if (width != encodedWidth)
             encodeAll(width);
 
-        int position = (int)((ms / SYMBOL_PERIOD_MS) % FRAME_SYMBOLS);
+        // Derive the slot from the clock so the 60fps output holds each symbol for 60 ms
+        int position = (now / SYMBOL_PERIOD_MS) % FRAME_SYMBOLS;
         bool first = position % 2 == 0;
         int wordIndex = position / 2;
 
         for (int index = 0; index < width; index++)
         {
             uint8_t value = words[(size_t)index * CODE_WORDS + wordIndex];
-            int color = first ? value / 5 : value % 5; // red, green, blue, yellow, magenta
-            static const uint8_t COLORS[5][3] = {{1, 0, 0}, {0, 1, 0}, {0, 0, 1}, {1, 1, 0}, {1, 0, 1}};
-            pixels[index] = RGB(COLORS[color][0] * BRIGHTNESS, COLORS[color][1] * BRIGHTNESS, COLORS[color][2] * BRIGHTNESS);
+            int color = first ? value / 5 : value % 5;
+            pixels[index] = symbolColor[color];
         }
     }
 };
