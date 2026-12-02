@@ -10,16 +10,14 @@ with a camera. Mapper3D identifies the lights from their changing colors and
 reconstructs their positions automatically. You can scan directly in the
 browser, or record a video and process it later on your phone or a computer.
 
-> **Illustration placeholder:** Capture → processing → view and export the
-> result.
+
+<img src="https://github.com/yorenschriever/Mapper3d/blob/main/docs/manual/images/capture.jpeg?raw=true" width="200"><img src="https://github.com/yorenschriever/Mapper3d/blob/main/docs/manual/images/process.jpeg?raw=true" width="200"><img src="https://github.com/yorenschriever/Mapper3d/blob/main/docs/manual/images/model.jpeg?raw=true" width="200">
 
 ## Try it with an example video
 
 You don't need LEDs or firmware to try Mapper3D with a recording.
 
-> **Example video placeholder:** The downloadable example video is not yet
-> linked here. Once it is available, download it to the device you will use
-> for processing.
+[Download demo grid video here](https://github.com/yorenschriever/Mapper3d/blob/main/docs/manual/videos/zigzag-demo.mov?raw=true)
 
 1. Open [mapper.hyperhyper.org](https://mapper.hyperhyper.org/) in a recent
    version of Chrome on your phone or computer.
@@ -37,7 +35,8 @@ You don't need LEDs or firmware to try Mapper3D with a recording.
 > **Example capture placeholder:** A photo or frame of the Christmas tree
 > recording.
 >
-> **Example result placeholder:** A photo of the resulting model.
+
+<img src="https://github.com/yorenschriever/Mapper3d/blob/main/docs/manual/images/tree.png?raw=true" width="auto">
 
 The upload requires a non-fragmented MP4 with a codec the browser can decode.
 If your device struggles, copy the file to a more powerful computer and
