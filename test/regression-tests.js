@@ -19,7 +19,7 @@ export default [
     {
         name: "Square panel indoor light",
         filename: "regression/panel-indoor.mp4",
-        leds: 150,
+        leds: 50,
         lux: 50,
         ...defaultConditions,
         results: {
@@ -81,6 +81,29 @@ export default [
             totalTracklets: 1024,
             registeredViews: 341,
             timingsMs: { loading: 8270, tracking: 20418, preparing: 519, decoding: 13651, reconstruction: 48623, total: 91480 }
+        }
+    },{
+        name: "tree indoor light",
+        filename: "regression/tree-indoor.mp4",
+        leds: 550, 
+        lux: 100,
+        ...defaultConditions,
+        exposure: 1000/500, //ms
+        fps: 60,
+        results: {
+            settings: { ...baselineSettings, maxRetainedTracks: 4000 },
+            count: 550,
+            decodedLeds: 549,
+            missingDecodedIds: [88],
+            reconstructedLeds: 546,
+            modelKind: "3d",
+            medianErrorPx: 1.102,
+            decodedTracklets: 2709,
+            retainedTracklets: 4000,
+            candidateTracklets: 22207,
+            totalTracklets: 216237,
+            registeredViews: 1761,
+            timingsMs: { loading: 36580, tracking: 64914, preparing: 1121, decoding: 19009, reconstruction: 281466, total: 403090 }
         }
     }
 ]

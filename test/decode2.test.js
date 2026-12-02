@@ -2,7 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { frameColors, wordSymbols } from "../web/code.js";
 import { MAX_RETAINED_TRACKS, MAX_SPOTS_PER_FRAME, MIN_SPOT_CONTRAST, SPOT_SEPARATION } from "../web/config.js";
-import { consensusCount, hardAgreement } from "../web/decode2.js";
+import { consensusCount, decodeIndex, hardAgreement, indexScores, kmeans } from "../web/decode2.js";
 import { decodeTracks, PIPELINE_VERSION, scanMoving, trackFrames } from "../web/scan.js";
 import { SpotTracker } from "../web/track.js";
 import { debugTracklets, indexDebugFrames } from "../web/debug-analysis.js";
@@ -15,6 +15,40 @@ function evidence(index, count, weight = 10) {
 function consensus(items) {
   return consensusCount(items.map(x => x.likelihoods), items.map(x => x.result));
 }
+
+test("k-means stops when assignments stabilize without changing the fitted model", () => {
+  const points = [[0], [1], [2], [9], [10], [11]];
+  const progress = [];
+  const model = kmeans(points, 2, () => 0, 30, [[0], [11]], value => progress.push(value));
+  assert.deepEqual(model, { centers: [[1], [10]], labels: [0, 0, 0, 1, 1, 1], inertia: 4 });
+  assert.ok(progress.length < 30);
+  assert.equal(progress.at(-1), 1);
+});
+
+test("k-means matches fixed-iteration fitting for varied points and empty clusters", () => {
+  let seed = 42;
+  const random = () => (seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0) / 4294967296;
+  for (let trial = 0; trial < 20; trial++) {
+    const points = Array.from({ length: 60 }, () => Array.from({ length: 3 }, () => Math.floor(random() * 10)));
+    let centers = [points[0], points[1], points[1], points[2]].map(point => [...point]);
+    const initial = centers.map(center => [...center]);
+    let labels, inertia;
+    for (let it = 0; it < 30; it++) {
+      inertia = 0;
+      labels = points.map(point => {
+        const distances = centers.map(center => point.reduce((sum, v, d) => sum + (v - center[d]) ** 2, 0));
+        const best = distances.indexOf(Math.min(...distances));
+        inertia += distances[best];
+        return best;
+      });
+      centers = centers.map((center, j) => {
+        const members = points.filter((_, i) => labels[i] === j);
+        return members.length ? center.map((_, d) => members.reduce((sum, point) => sum + point[d], 0) / members.length) : center;
+      });
+    }
+    assert.deepEqual(kmeans(points, 4, random, 30, initial), { centers, labels, inertia });
+  }
+});
 
 test("hard agreement matches exhaustive polynomial scoring, including invalid symbols", () => {
   const words = Array.from({ length: 23 ** 3 }, (_, value) => wordSymbols(value, 10));
@@ -37,6 +71,22 @@ test("hard agreement matches exhaustive polynomial scoring, including invalid sy
       }
     }
     assert.equal(hardAgreement(colors), expected);
+  }
+});
+
+test("index decoding matches exhaustive scores and preserves ties", () => {
+  let seed = 12;
+  const random = () => (seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0) / 4294967296;
+  const cases = [
+    Array.from({ length: 28 }, () => new Array(5).fill(0)),
+    ...Array.from({ length: 12 }, () => Array.from({ length: 28 }, () => Array.from({ length: 5 }, () => -100 * random()))),
+  ];
+  for (const likelihoods of cases) for (const limit of [2, 20, 2001, 10000]) {
+    const scores = indexScores(likelihoods, limit);
+    const ranked = scores.map((score, value) => ({ score, value })).sort((a, b) => b.score - a.score);
+    assert.deepEqual(decodeIndex(likelihoods, limit), {
+      value: ranked[0].value, score: ranked[0].score, margin: ranked[0].score - ranked[1].score,
+    });
   }
 });
 

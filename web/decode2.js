@@ -49,17 +49,24 @@ export function kmeans(points, k, random, iterations = 30, init = null, onProgre
   let labels = new Array(points.length).fill(0), inertia = 0;
   for (let it = 0; it < iterations; it++) {
     inertia = 0;
-    labels = points.map(p => {
+    let changed = it === 0;
+    const previous = labels;
+    const counts = new Array(k).fill(0);
+    const sums = centers.map(center => new Array(center.length).fill(0));
+    labels = points.map((p, i) => {
       let best = 0, bestD = Infinity;
       centers.forEach((c, j) => { const d = distance2(p, c); if (d < bestD) { bestD = d; best = j; } });
       inertia += bestD;
+      if (best !== previous[i]) changed = true;
+      counts[best]++;
+      for (let d = 0; d < p.length; d++) sums[best][d] += p[d];
       return best;
     });
     for (let j = 0; j < k; j++) {
-      const members = points.filter((_, i) => labels[i] === j);
-      if (members.length) centers[j] = members[0].map((_, d) => members.reduce((s, m) => s + m[d], 0) / members.length);
+      if (counts[j]) centers[j] = sums[j].map(sum => sum / counts[j]);
     }
-    onProgress?.((it + 1) / iterations);
+    onProgress?.(changed ? (it + 1) / iterations : 1);
+    if (!changed) break;
   }
   return { centers, labels, inertia };
 }
@@ -280,6 +287,7 @@ function wordTable(length, offset) {
 }
 const INDEX_TABLE = wordTable(INDEX_SYMBOLS, 0);
 const COUNT_TABLE = wordTable(COUNT_SYMBOLS, INDEX_SYMBOLS);
+if (INDEX_SYMBOLS !== 10) throw new Error("Index scoring requires ten protocol symbols");
 
 function symbolScores(likelihoods, firstSlot, symbols) {
   return Array.from({ length: symbols }, (_, j) => {
@@ -288,18 +296,21 @@ function symbolScores(likelihoods, firstSlot, symbols) {
   });
 }
 
-function bestWords(scores, table, symbols, limit) {
+/** Maximum-likelihood index for one light and the margin to the runner-up. */
+export function decodeIndex(likelihoods, limit = 10000) {
+  const [a, b, c, d, e, f, g, h, i, j] = symbolScores(likelihoods, 0, INDEX_SYMBOLS);
   let best = -Infinity, second = -Infinity, bestValue = -1;
-  for (let value = 0; value < limit; value++) {
+  for (let value = 0, pos = 0; value < limit; value++) {
     let s = 0;
-    for (let j = 0; j < symbols; j++) s += scores[j][table[value * symbols + j]];
+    s += a[INDEX_TABLE[pos++]]; s += b[INDEX_TABLE[pos++]];
+    s += c[INDEX_TABLE[pos++]]; s += d[INDEX_TABLE[pos++]];
+    s += e[INDEX_TABLE[pos++]]; s += f[INDEX_TABLE[pos++]];
+    s += g[INDEX_TABLE[pos++]]; s += h[INDEX_TABLE[pos++]];
+    s += i[INDEX_TABLE[pos++]]; s += j[INDEX_TABLE[pos++]];
     if (s > best) { second = best; best = s; bestValue = value; } else if (s > second) second = s;
   }
   return { value: bestValue, margin: best - second, score: best };
 }
-
-/** Maximum-likelihood index for one light and the margin to the runner-up. */
-export const decodeIndex = (likelihoods, limit = 10000) => bestWords(symbolScores(likelihoods, 0, INDEX_SYMBOLS), INDEX_TABLE, INDEX_SYMBOLS, limit);
 
 /** Log-likelihood of every index below `limit` for one light. */
 export function indexScores(likelihoods, limit) {
@@ -367,8 +378,7 @@ export function consensusCount(likelihoods, results) {
   return { count: null, support: winner[1], groups: groups.size };
 }
 
-/** Margin threshold above which a decode is trusted: a high quantile of margins on shuffled slots. */
-export function nullThreshold(allLikelihoods, { shuffles = 4, quantile = 0.999, seed = 7, limit = 10000, onProgress } = {}) {
+function shuffledMargins(allLikelihoods, { shuffles = 4, seed = 7, limit = 10000, onProgress } = {}) {
   const random = mulberry(seed), margins = [];
   for (const [i, l] of allLikelihoods.entries()) {
     for (let r = 0; r < shuffles; r++) {
@@ -379,7 +389,14 @@ export function nullThreshold(allLikelihoods, { shuffles = 4, quantile = 0.999, 
     onProgress?.((i + 1) / allLikelihoods.length);
   }
   margins.sort((a, b) => a - b);
-  return margins[Math.min(margins.length - 1, Math.floor(quantile * margins.length))];
+  return margins;
+}
+
+const marginQuantile = (margins, quantile) => margins[Math.min(margins.length - 1, Math.floor(quantile * margins.length))];
+
+/** Margin threshold above which a decode is trusted: a high quantile of margins on shuffled slots. */
+export function nullThreshold(allLikelihoods, { quantile = 0.999, ...options } = {}) {
+  return marginQuantile(shuffledMargins(allLikelihoods, options), quantile);
 }
 
 /**
@@ -446,13 +463,12 @@ export function decodeStationaryLights(lights, { temperature = 3, rounds = 5, ca
  * index is the light's top choice with a margin above a looser threshold. Edits `results` in place.
  */
 function restrictToCount(results, likelihoods, count, fillFrom, maxFill, onProgress) {
-  const strict = nullThreshold(likelihoods, { limit: count, onProgress: fraction => onProgress?.(0.4 * fraction) });
-  const loose = nullThreshold(likelihoods, { limit: count, quantile: 0.95, onProgress: fraction => onProgress?.(0.4 + 0.4 * fraction) });
+  const margins = shuffledMargins(likelihoods, { limit: count, onProgress: fraction => onProgress?.(0.8 * fraction) });
+  const strict = marginQuantile(margins, 0.999), loose = marginQuantile(margins, 0.95);
   const ranked = likelihoods.map((l, i) => {
-    const scores = indexScores(l, count);
-    const order = scores.map((v, i) => [v, i]).sort((a, b) => b[0] - a[0]);
+    const { value, margin } = decodeIndex(l, count);
     onProgress?.(0.8 + 0.2 * (i + 1) / likelihoods.length);
-    return { scores, best: order[0][1], margin: order[0][0] - order[1][0] };
+    return { best: value, margin };
   });
   ranked.forEach((r, i) => {
     if (!results[i].accepted && r.margin > strict) Object.assign(results[i], { index: r.best, margin: r.margin, accepted: true, restricted: true });

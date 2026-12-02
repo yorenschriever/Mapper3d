@@ -1,5 +1,5 @@
 export const MAX_SPOTS_PER_FRAME = 1000;
-export const MAX_RETAINED_TRACKS = 2000;
+export const MAX_RETAINED_TRACKS = 4000;
 export const SPOT_SEPARATION = 5;
 export const MIN_SPOT_CONTRAST = 40; //60
 export const MAX_BUNDLE_POINTS = 50;

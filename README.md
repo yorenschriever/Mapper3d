@@ -197,7 +197,12 @@ decodes the shared LED color sequence and reconstructs cameras and lights.
 Edit `web/config.js` to configure the minimum spot contrast, maximum spots per
 frame, retained tracklets and spot separation. Lowering `MIN_SPOT_CONTRAST`
 can detect dimmer spots but also adds clutter. Higher limits can increase
-processing time, memory use and false candidates. Closely spaced or overlapping
+processing time, memory use and false candidates. The final scan keeps tracks
+with at least 30 color samples, rejects those that do not repeat over a code
+cycle when long enough to check, and prioritizes the most color samples up to
+`MAX_RETAINED_TRACKS`. Tracklets used by live guidance are also retained.
+The decoder calibrates shared colors and timing, then tests all retained tracks
+against the code and shuffled-sample confidence thresholds. Closely spaced or overlapping
 lights can contaminate each other's color samples. Reconstruction needs enough parallax
 and non-flat structure; frames with too few known lights may be skipped.
 If reconstruction cannot find a starting pair but decoded lights are available,
@@ -247,9 +252,10 @@ matches the measured baseline. Timings use Node, FFmpeg and four analysis
 workers, not browser video decoding, and are sensitive to machine speed and load.
 Missing recordings are skipped. To measure
 new baselines, run with `RECORD_REGRESSION_RESULTS=1`; review the reported
-results and settings before updating the case baselines. The current baselines
-were measured with `MAX_RETAINED_TRACKS = 2000`. These tests can take several
-minutes and do not verify decoded IDs against ground truth or absolute 3D accuracy.
+results and settings before updating the case baselines. The original baselines
+were measured with `MAX_RETAINED_TRACKS = 2000`; the tree baseline uses 4000.
+These tests can take several minutes and do not verify decoded IDs against
+ground truth or absolute 3D accuracy.
 
 ## Optical protocol v2
 
