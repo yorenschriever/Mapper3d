@@ -32,11 +32,15 @@ You don't need LEDs or firmware to try Mapper3D with a recording.
    download a simple list of coordinates. See [Export](#export-your-coordinates)
    for other formats.
 
+# Results
+
+Tree during mapping and the resulting model:
 
 <img src="https://github.com/yorenschriever/Mapper3d/blob/main/docs/manual/images/capture-tree.jpeg?raw=true" width="50%"><img src="https://github.com/yorenschriever/Mapper3d/blob/main/docs/manual/images/tree.png?raw=true" width="50%">
 
-<img src="https://github.com/yorenschriever/Mapper3d/blob/main/docs/manual/images/tree-show1.jpeg?raw=true" width="50%">
-<img src="https://github.com/yorenschriever/Mapper3d/blob/main/docs/manual/images/tree-show2.jpeg?raw=true" width="50%">
+Same tree displaying horizontal and vertical patterns:
+
+<img src="https://github.com/yorenschriever/Mapper3d/blob/main/docs/manual/images/tree-show1.jpeg?raw=true" width="50%"><img src="https://github.com/yorenschriever/Mapper3d/blob/main/docs/manual/images/tree-show2.jpeg?raw=true" width="50%">
 
 The upload requires a non-fragmented MP4 with a codec the browser can decode.
 If your device struggles, copy the file to a more powerful computer and
