@@ -4,6 +4,8 @@ Mapper3D scans a string of LEDs running the included ESP32 beacon firmware and
 reconstructs their positions in a browser. The reconstruction is experimental:
 its scale is arbitrary, and absolute accuracy has not been verified.
 
+For a step-by-step maker's guide, see the [user manual](docs/manual/README.md).
+
 ## Firmware
 
 The ESP-IDF and Arduino firmware projects are in separate folders.
@@ -22,8 +24,9 @@ idf.py build flash monitor
 ```
 
 In **Mapper3D beacon**, set the LED count, data GPIO, brightness and color
-order. The defaults are 100 LEDs on GPIO 18, brightness 32 and GRB order. The
-firmware sends the count alongside every zero-based ID; the browser needs no
+order. The defaults are 100 LEDs on GPIO 18, brightness 128 and GRB order.
+The color-order setting affects the startup flash; normal beacon output is GRB.
+The firmware sends the count alongside every zero-based ID; the browser needs no
 count entry or connection to the ESP32.
 The original ESP32 RMT backend has no DMA and can be sensitive to interrupt
 latency on long strips. It logs an error and stops if preparing and transmitting
@@ -47,7 +50,7 @@ boards.
 
 Set the LED count, data pin, brightness, chipset and color order at the top of
 the sketch. Defaults match the ESP-IDF firmware: 100 LEDs, GPIO 18, brightness
-32 and GRB. Both firmware projects send the count with each zero-based LED ID.
+128 and GRB. Both firmware projects send the count with each zero-based LED ID.
 
 After flashing, use the [Mapper3D web interface](#viewer) to scan with the
 camera or upload a recorded video. Run `npm run serve` from the project root
@@ -179,7 +182,7 @@ screen shows both decoded IDs and reconstructed lights: decoding an ID does not
 guarantee enough usable viewpoints to recover its 3D position.
 
 Exposure compensation and manual exposure time are offered where the browser
-and camera support them. Exposure starts in manual at 8 ms when available,
+and camera support them. Exposure starts in manual at 2.5 ms when available,
 adjusted to the camera's supported range and steps; otherwise it uses auto at
 minimum compensation. Manual exposure is capped at 1/60 second or the camera's
 maximum, whichever is shorter. White balance is fixed at 6000 K while the
