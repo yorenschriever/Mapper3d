@@ -11,7 +11,7 @@ reconstructs their positions automatically. You can scan directly in the
 browser, or record a video and process it later on your phone or a computer.
 
 
-<img src="https://github.com/yorenschriever/Mapper3d/blob/main/docs/manual/images/capture.jpeg?raw=true" width="200"><img src="https://github.com/yorenschriever/Mapper3d/blob/main/docs/manual/images/process.jpeg?raw=true" width="200"><img src="https://github.com/yorenschriever/Mapper3d/blob/main/docs/manual/images/model.jpeg?raw=true" width="200">
+<img src="https://github.com/yorenschriever/Mapper3d/blob/main/docs/manual/images/capture.jpeg?raw=true" width="33%"><img src="https://github.com/yorenschriever/Mapper3d/blob/main/docs/manual/images/process.jpeg?raw=true" width="33%"><img src="https://github.com/yorenschriever/Mapper3d/blob/main/docs/manual/images/model.jpeg?raw=true" width="33%">
 
 ## Try it with an example video
 
@@ -32,11 +32,8 @@ You don't need LEDs or firmware to try Mapper3D with a recording.
    download a simple list of coordinates. See [Export](#export-your-coordinates)
    for other formats.
 
-> **Example capture placeholder:** A photo or frame of the Christmas tree
-> recording.
->
 
-<img src="https://github.com/yorenschriever/Mapper3d/blob/main/docs/manual/images/tree.png?raw=true" width="auto">
+<img src="https://github.com/yorenschriever/Mapper3d/blob/main/docs/manual/images/capture-tree.png?raw=true" width="50%"><img src="https://github.com/yorenschriever/Mapper3d/blob/main/docs/manual/images/tree.png?raw=true" width="50%">
 
 The upload requires a non-fragmented MP4 with a codec the browser can decode.
 If your device struggles, copy the file to a more powerful computer and
