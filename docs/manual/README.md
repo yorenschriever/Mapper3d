@@ -17,7 +17,7 @@ browser, or record a video and process it later on your phone or a computer.
 
 You don't need LEDs or firmware to try Mapper3D with a recording.
 
-[Download demo grid video here](https://github.com/yorenschriever/Mapper3d/blob/main/docs/manual/videos/zigzag-demo.mov?raw=true)
+[Download demo grid video here](https://github.com/yorenschriever/Mapper3d/raw/refs/heads/main/docs/manual/video/zigzag-demo.mov)
 
 1. Open [mapper.hyperhyper.org](https://mapper.hyperhyper.org/) in a recent
    version of Chrome on your phone or computer.
@@ -33,7 +33,7 @@ You don't need LEDs or firmware to try Mapper3D with a recording.
    for other formats.
 
 
-<img src="https://github.com/yorenschriever/Mapper3d/blob/main/docs/manual/images/capture-tree.png?raw=true" width="50%"><img src="https://github.com/yorenschriever/Mapper3d/blob/main/docs/manual/images/tree.png?raw=true" width="50%">
+<img src="https://github.com/yorenschriever/Mapper3d/blob/main/docs/manual/images/capture-tree.jpeg?raw=true" width="50%"><img src="https://github.com/yorenschriever/Mapper3d/blob/main/docs/manual/images/tree.png?raw=true" width="50%">
 
 The upload requires a non-fragmented MP4 with a codec the browser can decode.
 If your device struggles, copy the file to a more powerful computer and
