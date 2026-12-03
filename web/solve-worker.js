@@ -1,8 +1,10 @@
 import { decodeWithLiveEvidence } from "./scan.js";
-import { framesFromTracks, modelToJson, reconstruct } from "./reconstruct.js";
+import { framesFromTracks, modelToJson, reconstructParallel } from "./reconstruct.js";
+import { PosePool } from "./pose-pool.js";
 
 // Web Worker: decodes tracklets and reconstructs the lights, off the UI thread.
-self.onmessage = ({ data: { tracks, width, height, initialPair, evidence = [] } }) => {
+self.onmessage = async ({ data: { tracks, width, height, initialPair, evidence = [] } }) => {
+  let pool;
   try {
     const times = new Set();
     for (const track of tracks) for (const sample of track.samples) times.add(sample.time);
@@ -25,17 +27,31 @@ self.onmessage = ({ data: { tracks, width, height, initialPair, evidence = [] } 
     self.postMessage({ stage: `reconstructing from ${scan.tracks.length} decoded tracks` });
     if (!scan.tracks.length) throw new Error("No lights could be decoded. Film the whole string for longer, in a darker room.");
     progress(decodeShare, true);
-    const model = reconstruct(framesFromTracks(scan.tracks, 4, initialPair ? [initialPair.timeA, initialPair.timeB] : []), {
+    pool = new PosePool(() => {
+      const worker = new Worker(new URL("./pose-worker.js", import.meta.url), { type: "module" });
+      return {
+        post: message => worker.postMessage(message),
+        onMessage: handler => { worker.onmessage = event => handler(event.data); },
+        onError: handler => {
+          worker.onerror = event => handler(new Error(event.message || "A pose worker stopped"));
+          worker.onmessageerror = () => handler(new Error("A pose worker sent unreadable data"));
+        },
+        terminate: () => worker.terminate(),
+      };
+    }, Math.max(1, Math.min(navigator.hardwareConcurrency || 4, 4)));
+    const model = await reconstructParallel(framesFromTracks(scan.tracks, 4, initialPair ? [initialPair.timeA, initialPair.timeB] : []), {
       width, height, initialPair,
       log: message => self.postMessage({ log: message }),
       onProgress: fraction => progress(decodeShare + (1 - decodeShare) * fraction),
       onStage: status => { progress(pendingProgress, true); self.postMessage({ status }); },
-    });
+    }, pool);
     const result = modelToJson(model, { count: scan.count, width, height,
       decodedCount: new Set(scan.tracks.map(track => track.index)).size });
     self.postMessage({ progress: 1 });
     self.postMessage({ model: result });
   } catch (error) {
     self.postMessage({ error: { name: error.name, message: error.message, stack: error.stack } });
+  } finally {
+    pool?.terminate();
   }
 };

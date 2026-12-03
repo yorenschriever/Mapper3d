@@ -72,6 +72,15 @@ export function findStartingPair(frames, { width, height, focal = 0.66 * width, 
 }
 
 function startingPair(frames, chosen, { width, height, focal, random, onProgress }) {
+  const search = startingPairSearch(frames, chosen, { width, height, focal, onProgress });
+  let step = search.next();
+  while (!step.done) {
+    step = search.next(step.value.map(pairs => initialPose(pairs, focal, width / 2, height / 2, { random, iterations: 150 })));
+  }
+  return step.value;
+}
+
+function* startingPairSearch(frames, chosen, { width, height, focal, onProgress }) {
   const cx = width / 2, cy = height / 2;
   // Initial pair: many shared lights, a visible disparity, and a pose that explains the points well.
   // Pure rotation and flat scenes give inconsistent poses, which the reprojection check rejects.
@@ -84,6 +93,19 @@ function startingPair(frames, chosen, { width, height, focal, random, onProgress
   let pair = null, relative = null, mostShared = 0, mostDisparity = 0;
   for (const [levelIndex, level] of levels.entries()) {
     if (pair) break;
+    let candidates = [];
+    const accept = poses => {
+      for (let i = 0; i < candidates.length; i++) {
+        const { a, b, shared, disparity } = candidates[i], pose = poses[i];
+        if (!pose || pose.ids.length < level.minWide) continue;
+        const validated = validatePose(chosen[a], chosen[b], pose, { focal, cx, cy, ...level });
+        if (!validated) continue;
+        const { rms, wide } = validated;
+        const score = wide * Math.min(disparity, 150) / (1 + rms);
+        if (!pair || score > pair.score) { pair = { a, b, score, shared, rms }; relative = pose; }
+      }
+      candidates = [];
+    };
     for (let a = 0; a < frames.length; a += 2) {
     for (const gap of [6, 12, 24, 40, 60, 90, 130, 200]) {
       const b = a + gap;
@@ -94,16 +116,16 @@ function startingPair(frames, chosen, { width, height, focal, random, onProgress
       const disparity = shared.map(id => Math.hypot(chosen[a].get(id).x - chosen[b].get(id).x, chosen[a].get(id).y - chosen[b].get(id).y)).sort((x, y) => x - y)[shared.length >> 1];
       mostDisparity = Math.max(mostDisparity, disparity);
       if (disparity < level.minDisparity) continue;
-      const pose = initialPose(shared.map(id => ({ id, a: chosen[a].get(id), b: chosen[b].get(id) })), focal, cx, cy, { random, iterations: 150 });
-      if (!pose || pose.ids.length < level.minWide) continue;
-      const validated = validatePose(chosen[a], chosen[b], pose, { focal, cx, cy, ...level });
-      if (!validated) continue;
-      const { rms, wide } = validated;
-      const score = wide * Math.min(disparity, 150) / (1 + rms);
-      if (!pair || score > pair.score) { pair = { a, b, score, shared, rms }; relative = pose; }
+      candidates.push({ a, b, shared, disparity });
+      if (candidates.length === 16) {
+        accept(yield candidates.map(({ a, b, shared }) => shared.map(id => ({ id, a: chosen[a].get(id), b: chosen[b].get(id) }))));
+      }
     }
     const start = 1 - 0.15 ** levelIndex, span = 0.85 * 0.15 ** levelIndex;
     onProgress?.(start + span * Math.min(1, (a + 2) / frames.length));
+    }
+    if (candidates.length) {
+      accept(yield candidates.map(({ a, b, shared }) => shared.map(id => ({ id, a: chosen[a].get(id), b: chosen[b].get(id) }))));
     }
   }
   onProgress?.(1);
@@ -153,13 +175,46 @@ function reuseStartingPair(frames, chosen, initialPair, { width, height, focal }
  * The scale is arbitrary and the focal length (pixels) is estimated; `focal` is only the starting guess.
  */
 export function reconstruct(frames, { width, height, focal = 0.66 * width, log = () => {}, onProgress = () => {}, onStage = () => {}, random = seededRandom(1), initialPair } = {}) {
+  return reconstructImpl(frames, { width, height, focal, log, onProgress, onStage, random, initialPair });
+}
+
+/** Evaluates independent starting poses in a worker pool; the rest of reconstruction is unchanged. */
+export async function reconstructParallel(frames, options, pool) {
+  const { width, height, focal = 0.66 * width, initialPair, onProgress = () => {}, onStage = () => {},
+    random = seededRandom(1) } = options;
+  const { chosen } = chooseObservations(frames, width, height);
+  if (reuseStartingPair(frames, chosen, initialPair, { width, height, focal })) {
+    return reconstructImpl(frames, { ...options, focal, random });
+  }
+  onStage("Finding a starting viewpoint");
+  const search = startingPairSearch(frames, chosen, { width, height, focal, onProgress: fraction => onProgress(0.18 * fraction) });
+  let step = search.next();
+  while (!step.done) {
+    const jobs = step.value.map(pairs => {
+      const draws = [];
+      if (pairs.length >= 9) for (let it = 0; it < 150; it++) {
+        const selected = new Set();
+        while (selected.size < 8) {
+          const value = random();
+          draws.push(value);
+          selected.add(Math.floor(value * pairs.length));
+        }
+      }
+      return { pairs, focal, cx: width / 2, cy: height / 2, draws };
+    });
+    step = search.next(await pool.map(jobs));
+  }
+  return reconstructImpl(frames, { ...options, focal, random }, step.value);
+}
+
+function reconstructImpl(frames, { width, height, focal = 0.66 * width, log = () => {}, onProgress = () => {}, onStage = () => {}, random = seededRandom(1), initialPair }, preparedPair) {
   const cx = width / 2, cy = height / 2;
   const { allChosen, chosen, bundleIds } = chooseObservations(frames, width, height);
   log(`bundle adjustment: ${bundleIds.size} selected lights`);
   onStage("Finding a starting viewpoint");
   const reused = reuseStartingPair(frames, chosen, initialPair, { width, height, focal });
   if (reused) log("using validated live starting pair");
-  const { pair, relative, mostShared, mostDisparity } = reused ?? startingPair(frames, chosen,
+  const { pair, relative, mostShared, mostDisparity } = reused ?? preparedPair ?? startingPair(frames, chosen,
     { width, height, focal, random, onProgress: fraction => onProgress(0.18 * fraction) });
   if (!pair) {
     const decoded = new Set(chosen.flatMap(c => [...c.keys()])).size;

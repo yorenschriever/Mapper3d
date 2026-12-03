@@ -214,7 +214,8 @@ Reconstruction refines the cameras using at most `MAX_BUNDLE_POINTS`
 spatially and temporally distributed lights (50 by default, configurable in
 `web/config.js`), then triangulates the remaining decoded lights with those
 cameras. This limits processing cost but errors in the selected lights can
-affect the whole model.
+affect the whole model. When no validated live starting viewpoint is available,
+independent starting-pose estimates run on up to four workers.
 
 For a dense 500-light recording, try `SPOT_SEPARATION = 4`,
 `MAX_SPOTS_PER_FRAME = 1000`, and `MAX_RETAINED_TRACKS = 1500` in
@@ -248,8 +249,8 @@ report tracking and decoding counts, and check decoded and reconstructed
 coverage, previously decoded IDs, reprojection error, and total processing time
 (at most 20% above the baseline). They report timings for individual stages and
 when a decoded count differs from the case's stated LED count, even if it
-matches the measured baseline. Timings use Node, FFmpeg and four analysis
-workers, not browser video decoding, and are sensitive to machine speed and load.
+matches the measured baseline. Timings use Node, FFmpeg, four analysis workers
+and four starting-pose workers, not browser video decoding, and are sensitive to machine speed and load.
 Missing recordings are skipped. To measure
 new baselines, run with `RECORD_REGRESSION_RESULTS=1`; review the reported
 results and settings before updating the case baselines. The original baselines

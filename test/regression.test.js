@@ -5,10 +5,11 @@ import { execFileSync, spawn } from "node:child_process";
 import { once } from "node:events";
 import { fileURLToPath } from "node:url";
 import { nodePool } from "../scripts/node-pool.js";
+import { nodePosePool } from "../scripts/pose-pool.js";
 import { PERIOD_MS } from "../web/code.js";
 import { MAX_BUNDLE_POINTS, MAX_RETAINED_TRACKS, MAX_SPOTS_PER_FRAME, MIN_SPOT_CONTRAST, SPOT_SEPARATION } from "../web/config.js";
 import { decodeWithLiveEvidence, trackFrames } from "../web/scan.js";
-import { framesFromTracks, reconstruct } from "../web/reconstruct.js";
+import { framesFromTracks, reconstructParallel } from "../web/reconstruct.js";
 import cases from "./regression-tests.js";
 
 function probeVideo(file) {
@@ -119,7 +120,13 @@ for (const scenario of cases) {
     const scan = decodeWithLiveEvidence(tracks, []);
     assert.ok(scan.tracks.length, "at least one tracklet decoded");
     const reconstructionStart = performance.now();
-    const model = reconstruct(framesFromTracks(scan.tracks, 4), { width: video.width, height: video.height });
+    const posePool = nodePosePool();
+    let model;
+    try {
+      model = await reconstructParallel(framesFromTracks(scan.tracks, 4), { width: video.width, height: video.height }, posePool);
+    } finally {
+      posePool.terminate();
+    }
     const end = performance.now();
     const decodedIds = new Set(scan.tracks.map(track => track.index));
     const actual = {

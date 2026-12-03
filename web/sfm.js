@@ -217,15 +217,19 @@ export function refineCamera(camera, focal, cx, cy, observations, { iterations =
   for (let it = 0; it < iterations; it++) {
     const H = Array.from({ length: 6 }, () => new Array(6).fill(0)), g = new Array(6).fill(0);
     const R = rotFromVec(params.slice(0, 3));
+    const h = 1e-6;
+    const perturbed = Array.from({ length: 6 }, (_, k) => {
+      const p = [...params];
+      p[k] += h;
+      return { R: k < 3 ? rotFromVec(p.slice(0, 3)) : R, t: p.slice(3) };
+    });
     for (const o of observations) {
       const base = projectWith(R, params.slice(3), focal, cx, cy, o.point);
       if (!(base.z > 1e-9)) continue;
       const rx = base.u - o.x, ry = base.v - o.y, norm = Math.hypot(rx, ry), w = norm <= delta ? 1 : delta / norm;
       const J = [new Array(6), new Array(6)];
       for (let k = 0; k < 6; k++) {
-        const p = [...params], h = 1e-6;
-        p[k] += h;
-        const q = projectWith(rotFromVec(p.slice(0, 3)), p.slice(3), focal, cx, cy, o.point);
+        const q = projectWith(perturbed[k].R, perturbed[k].t, focal, cx, cy, o.point);
         J[0][k] = (q.u - base.u) / h; J[1][k] = (q.v - base.v) / h;
       }
       for (let i = 0; i < 6; i++) {
@@ -271,18 +275,21 @@ export function bundleAdjust(cameras, points, observations, focal, cx, cy, { ite
     const Hcg = Array.from({ length: C }, () => Array.from({ length: 6 }, () => new Float64Array(G)));
     const Hgg = Array.from({ length: G }, () => new Float64Array(G)), bg = new Float64Array(G);
     const Rs = cameras.map(c => rotFromVec(c.r));
+    const h = 1e-6;
+    const perturbed = cameras.map((cam, c) => c === 0 ? null : Array.from({ length: 6 }, (_, k) => {
+      const r = [...cam.r], t = [...cam.t];
+      if (k < 3) r[k] += h; else t[k - 3] += h;
+      return { R: k < 3 ? rotFromVec(r) : Rs[c], t };
+    }));
     for (const o of observations) {
       const cam = cameras[o.c], X = points[o.p], R = Rs[o.c];
       const base = projectWith(R, cam.t, focal, cx, cy, X);
       if (!(base.z > 1e-9)) continue;
       const rx = base.u - o.x, ry = base.v - o.y, norm = Math.hypot(rx, ry), w = norm <= delta ? 1 : delta / norm;
       const Jc = [new Array(6).fill(0), new Array(6).fill(0)], Jg = [new Array(4).fill(0), new Array(4).fill(0)];
-      const h = 1e-6;
       if (o.c !== 0) {
         for (let k = 0; k < 6; k++) {
-          const r = [...cam.r], t = [...cam.t];
-          if (k < 3) r[k] += h; else t[k - 3] += h;
-          const q = projectWith(rotFromVec(r), t, focal, cx, cy, X);
+          const q = projectWith(perturbed[o.c][k].R, perturbed[o.c][k].t, focal, cx, cy, X);
           Jc[0][k] = (q.u - base.u) / h; Jc[1][k] = (q.v - base.v) / h;
         }
       }
@@ -307,6 +314,11 @@ export function bundleAdjust(cameras, points, observations, focal, cx, cy, { ite
         for (let j = 0; j < 4; j++) for (let d = 0; d < 2; d++) Hgg[cols[i]][cols[j]] += w * Jg[d][i] * Jg[d][j];
       }
     }
+    const activeColumns = Hcg.map(rows => {
+      const active = [];
+      for (let g = 0; g < G; g++) if (rows.some(row => row[g] !== 0)) active.push(g);
+      return active;
+    });
     let improved = false;
     for (let attempt = 0; attempt < 8 && !improved; attempt++) {
       const S = Hgg.map((row, i) => Array.from(row, (v, j) => v + (i === j ? lambda * (Hgg[i][i] + 1e-6) + (i >= 3 * P && !refineFocal ? 1 : 0) + (i < 3 * P && !used.has(Math.floor(i / 3)) ? 1 : 0) : 0)));
@@ -317,19 +329,40 @@ export function bundleAdjust(cameras, points, observations, focal, cx, cy, { ite
         if (!bc[c].some(v => v) && !Hcc[c].some(row => row.some(v => v))) continue;
         const inv = invert(A);
         inverses[c] = inv;
+        const active = activeColumns[c];
+        const dense = active.length * 5 >= G * 4;
         const M = inv.map(row => {
           const out = new Float64Array(G);
-          row.forEach((v, k) => { const src = Hcg[c][k]; for (let g = 0; g < G; g++) out[g] += v * src[g]; });
+          row.forEach((v, k) => {
+            const src = Hcg[c][k];
+            if (dense) {
+              for (let g = 0; g < G; g++) out[g] += v * src[g];
+            } else {
+              for (let n = 0; n < active.length; n++) {
+                const g = active[n];
+                out[g] += v * src[g];
+              }
+            }
+          });
           return out;
         });
         for (let i = 0; i < 6; i++) {
           const left = Hcg[c][i];
           let dotb = 0;
           for (let k = 0; k < 6; k++) dotb += inv[i][k] * bc[c][k];
-          for (let g = 0; g < G; g++) {
+          for (let n = 0; n < (dense ? G : active.length); n++) {
+            const g = dense ? n : active[n];
             if (left[g] === 0) continue;
             rhs[g] += left[g] * dotb;
-            for (let j = 0; j < G; j++) S[g][j] -= left[g] * M[i][j];
+            const row = S[g], right = M[i], value = left[g];
+            if (dense) {
+              for (let j = 0; j < G; j++) row[j] -= value * right[j];
+            } else {
+              for (let m = 0; m < active.length; m++) {
+                const j = active[m];
+                row[j] -= value * right[j];
+              }
+            }
           }
         }
       }
