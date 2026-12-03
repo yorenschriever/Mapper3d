@@ -19,6 +19,8 @@ You don't need LEDs or firmware to try Mapper3D with a recording.
 
 [Download demo grid video here](https://github.com/yorenschriever/Mapper3d/raw/refs/heads/main/docs/manual/video/zigzag-demo.mp4)
 
+[Download demo spiral video here](https://github.com/yorenschriever/Mapper3d/raw/refs/heads/main/docs/manual/video/spiral-demo.mov)
+
 1. Open [mapper.hyperhyper.org](https://mapper.hyperhyper.org/) in a recent
    version of Chrome on your phone or computer.
 2. Open the three-dot menu and choose **Upload video**. If the camera is

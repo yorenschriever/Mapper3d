@@ -253,8 +253,8 @@ matches the measured baseline. Timings use Node, FFmpeg, four analysis workers
 and four starting-pose workers, not browser video decoding, and are sensitive to machine speed and load.
 Missing recordings are skipped. To measure
 new baselines, run with `RECORD_REGRESSION_RESULTS=1`; review the reported
-results and settings before updating the case baselines. The original baselines
-were measured with `MAX_RETAINED_TRACKS = 2000`; the tree baseline uses 4000.
+results and settings before updating the case baselines. The current baselines
+were measured with `MAX_RETAINED_TRACKS = 4000`.
 These tests can take several minutes and do not verify decoded IDs against
 ground truth or absolute 3D accuracy.
 

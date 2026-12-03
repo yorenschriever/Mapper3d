@@ -9,7 +9,7 @@ const defaultConditions = {
 
 const baselineSettings = {
         maxSpotsPerFrame: 1000,
-        maxRetainedTracks: 2000,
+        maxRetainedTracks: 4000,
         spotSeparation: 5,
         minSpotContrast: 40,
         maxBundlePoints: 50
@@ -26,7 +26,7 @@ export default [
             settings: baselineSettings,
             count: 50,
             decodedLeds: 50,
-            missingDecodedIds: Array.from({ length: 100 }, (_, id) => id + 50),
+            missingDecodedIds: [],
             reconstructedLeds: 50,
             modelKind: "3d",
             medianErrorPx: 0.677,
@@ -35,7 +35,7 @@ export default [
             candidateTracklets: 84,
             totalTracklets: 1468,
             registeredViews: 160,
-            timingsMs: { loading: 2974, tracking: 3399, preparing: 41, decoding: 1473, reconstruction: 15643, total: 23530 }
+            timingsMs: { loading: 2891, tracking: 3087, preparing: 40, decoding: 897, reconstruction: 8498, total: 15413 }
         }
     },{
         name: "spiral indoor light",
@@ -51,13 +51,13 @@ export default [
             missingDecodedIds: [],
             reconstructedLeds: 150,
             modelKind: "3d",
-            medianErrorPx: 1.308,
-            decodedTracklets: 826,
-            retainedTracklets: 2000,
+            medianErrorPx: 1.365,
+            decodedTracklets: 1192,
+            retainedTracklets: 4000,
             candidateTracklets: 17254,
             totalTracklets: 103487,
             registeredViews: 598,
-            timingsMs: { loading: 15616, tracking: 31581, preparing: 611, decoding: 52203, reconstruction: 105831, total: 205843 }
+            timingsMs: { loading: 15317, tracking: 28863, preparing: 918, decoding: 21067, reconstruction: 56387, total: 122553 }
         }
 },{
         name: "ledster indoor light",
@@ -80,7 +80,7 @@ export default [
             candidateTracklets: 654,
             totalTracklets: 1024,
             registeredViews: 341,
-            timingsMs: { loading: 8270, tracking: 20418, preparing: 519, decoding: 13651, reconstruction: 48623, total: 91480 }
+            timingsMs: { loading: 8129, tracking: 18717, preparing: 562, decoding: 4918, reconstruction: 27441, total: 59768 }
         }
     },{
         name: "tree indoor light",
@@ -91,7 +91,7 @@ export default [
         exposure: 1000/500, //ms
         fps: 60,
         results: {
-            settings: { ...baselineSettings, maxRetainedTracks: 4000 },
+            settings: baselineSettings,
             count: 550,
             decodedLeds: 549,
             missingDecodedIds: [88],
@@ -103,7 +103,7 @@ export default [
             candidateTracklets: 22207,
             totalTracklets: 216237,
             registeredViews: 1761,
-            timingsMs: { loading: 36580, tracking: 64914, preparing: 1121, decoding: 19009, reconstruction: 281466, total: 403090 }
+            timingsMs: { loading: 33321, tracking: 60349, preparing: 1177, decoding: 20237, reconstruction: 132491, total: 247575 }
         }
     }
 ]
