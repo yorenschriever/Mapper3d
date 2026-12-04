@@ -1,11 +1,15 @@
-import { decodeWithLiveEvidence } from "./scan.js";
+import { decodeBudgetedTracks, estimateTrackCount } from "./scan.js";
 import { framesFromTracks, modelToJson, reconstructParallel } from "./reconstruct.js";
 import { PosePool } from "./pose-pool.js";
 
 // Web Worker: decodes tracklets and reconstructs the lights, off the UI thread.
-self.onmessage = async ({ data: { tracks, width, height, initialPair, evidence = [] } }) => {
+self.onmessage = async ({ data: { type, tracks, width, height, initialPair, evidence = [], count } }) => {
   let pool;
   try {
+    if (type === "estimateCount") {
+      self.postMessage({ estimatedCount: estimateTrackCount(tracks) });
+      return;
+    }
     const times = new Set();
     for (const track of tracks) for (const sample of track.samples) times.add(sample.time);
     // Estimated solve costs from two 30 fps recordings (81 and 934 tracklets); devices vary.
@@ -22,8 +26,8 @@ self.onmessage = async ({ data: { tracks, width, height, initialPair, evidence =
     };
     progress(0, true);
     self.postMessage({ status: "Decoding light patterns" });
-    self.postMessage({ stage: `decoding ${tracks.length} tracks` });
-    const scan = decodeWithLiveEvidence(tracks, evidence, { onProgress: fraction => progress(decodeShare * fraction) });
+    self.postMessage({ stage: `selecting and decoding from ${tracks.length} candidate tracks` });
+    const scan = decodeBudgetedTracks(tracks, evidence, { count, onProgress: fraction => progress(decodeShare * fraction) });
     self.postMessage({ stage: `reconstructing from ${scan.tracks.length} decoded tracks` });
     if (!scan.tracks.length) throw new Error("No lights could be decoded. Film the whole string for longer, in a darker room.");
     progress(decodeShare, true);

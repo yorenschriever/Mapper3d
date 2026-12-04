@@ -4,7 +4,7 @@ import { consensusCount, decodeIndex, decodeStationaryLights, foldSamples, nullT
 import { FRAME_SLOTS, PERIOD_MS } from "./code.js";
 import { analyzeFrame } from "./analyze.js";
 import { SpotTracker } from "./track.js";
-import { MAX_RETAINED_TRACKS, MAX_SPOTS_PER_FRAME, MIN_SPOT_CONTRAST, SPOT_SEPARATION } from "./config.js";
+import { MAX_RETAINED_TRACKS, MAX_SPOTS_PER_FRAME, MIN_SPOT_CONTRAST, SPOT_SEPARATION, RETAINED_TRACKS_PER_LED } from "./config.js";
 
 /**
  * Finds and decodes all lights in a stationary recording.
@@ -47,8 +47,8 @@ export async function scanStationary(openFrames, options = {}) {
   return { count: result.count, period: result.period, lights: [...best.values()].sort((a, b) => a.index - b.index) };
 }
 
-/** Bump when frame analysis, tracking or descriptors change, so that cached tracks are not reused. */
-export const PIPELINE_VERSION = 7;
+/** Bump when frame analysis, tracking, descriptors or cached track selection change. */
+export const PIPELINE_VERSION = 8;
 export const MIN_TRACK_SAMPLES = 30;
 
 /** Maps `source` through async `fn` with up to `limit` calls in flight, yielding results in order. */
@@ -205,6 +205,56 @@ export function decodeCalibratedTracks(tracks, { calibration, onDecoded, tempera
   };
 }
 
+const COUNT_PROBE_TRACKS = 32;
+
+export function countProbeTracks(tracks) {
+  return tracks.slice(0, COUNT_PROBE_TRACKS);
+}
+
+/** Estimate the count from the most strongly sampled tracklets before selecting the final budget. */
+export function estimateTrackCount(tracks) {
+  if (!tracks.length) return null;
+  return decodeTracks(countProbeTracks(tracks), { allowUnknownCount: true }).count;
+}
+
+function validCount(count) {
+  return Number.isInteger(count) && count >= 1 && count <= 10000;
+}
+
+/** Keep enough candidates for both the requested budget and the normal fallback. */
+export function retainDecodeCandidates(tracks, count) {
+  const limit = validCount(count) ? Math.max(MAX_RETAINED_TRACKS, count * RETAINED_TRACKS_PER_LED) : MAX_RETAINED_TRACKS;
+  return tracks.slice(0, limit);
+}
+
+/** Favor strongly sampled tracks while reserving part of the budget for later viewpoints. */
+export function selectDecodeTracks(tracks, limit) {
+  if (tracks.length <= limit) return tracks;
+  const selected = new Set(tracks.slice(0, Math.floor(limit * 0.75)));
+  const remaining = tracks.filter(track => !selected.has(track)).sort((a, b) =>
+    a.samples[0].time - b.samples[0].time);
+  const needed = limit - selected.size;
+  for (let i = 0; i < needed; i++) selected.add(remaining[Math.floor((i + 0.5) * remaining.length / needed)]);
+  return tracks.filter(track => selected.has(track));
+}
+
+/** Decode the budgeted set and retry the normal limit if it cannot confirm the estimated count. */
+export function decodeBudgetedTracks(tracks, evidence, { count, onProgress, decode = decodeWithLiveEvidence } = {}) {
+  const limit = validCount(count) ? count * RETAINED_TRACKS_PER_LED : MAX_RETAINED_TRACKS;
+  const selected = validCount(count) ? selectDecodeTracks(tracks, limit) : tracks.slice(0, limit);
+  if (evidence.length) retainLiveTracks(selected, tracks, evidence);
+  const budgeted = validCount(count) && (selected.length < tracks.length || tracks.length > MAX_RETAINED_TRACKS);
+  const result = decode(selected, evidence, { allowUnknownCount: budgeted,
+    onProgress: fraction => onProgress?.(budgeted ? fraction * 0.9 : fraction) });
+  if (budgeted && result.count !== count) {
+    const fallback = tracks.slice(0, MAX_RETAINED_TRACKS);
+    if (evidence.length) retainLiveTracks(fallback, tracks, evidence);
+    return decode(fallback, evidence, { onProgress: fraction => onProgress?.(0.9 + fraction * 0.1) });
+  }
+  onProgress?.(1);
+  return result;
+}
+
 /** Preserve every tracklet that contributed to current live guidance, even beyond the normal cap. */
 export function retainLiveTracks(tracks, allTracks, evidence) {
   const retained = new Set(tracks.map(track => track.id));
@@ -223,13 +273,13 @@ export function retainLiveTracks(tracks, allTracks, evidence) {
  * Recheck live-decoded intervals against their complete color samples. Only intervals that agree
  * with the live ID and the final count are added; full-track decodes take precedence on conflict.
  */
-export function decodeWithLiveEvidence(tracks, evidence, { decode = decodeTracks, onProgress } = {}) {
+export function decodeWithLiveEvidence(tracks, evidence, { decode = decodeTracks, onProgress, allowUnknownCount = false } = {}) {
   const decodedIds = new Set();
   const firstShare = evidence.length ? 0.8 : 1;
   const scan = decode(tracks, { allowUnknownCount: true, onProgress: fraction => onProgress?.(firstShare * fraction),
     onDecoded: source => decodedIds.add(tracks[source].id) });
   if (!evidence.length) {
-    if (scan.count === null && scan.tracks.length) throw new Error("Cannot reliably determine the LED count. Film more lights for longer with their colors clearly visible.");
+    if (!allowUnknownCount && scan.count === null && scan.tracks.length) throw new Error("Cannot reliably determine the LED count. Film more lights for longer with their colors clearly visible.");
     onProgress?.(1);
     return scan;
   }
@@ -246,7 +296,7 @@ export function decodeWithLiveEvidence(tracks, evidence, { decode = decodeTracks
     }
   }
   if (!candidates.length) {
-    if (scan.count === null && scan.tracks.length) throw new Error("Cannot reliably determine the LED count. Film more lights for longer with their colors clearly visible.");
+    if (!allowUnknownCount && scan.count === null && scan.tracks.length) throw new Error("Cannot reliably determine the LED count. Film more lights for longer with their colors clearly visible.");
     onProgress?.(1);
     return scan;
   }
@@ -254,7 +304,7 @@ export function decodeWithLiveEvidence(tracks, evidence, { decode = decodeTracks
   const checked = decode(candidates, { allowUnknownCount: true, onProgress: fraction => onProgress?.(firstShare + (1 - firstShare) * fraction),
     onDecoded: (source, light) => accepted.push({ source, index: light.index }) });
   if (!checked.count || (scan.count && scan.count !== checked.count)) {
-    if (scan.count === null && scan.tracks.length) throw new Error("Cannot reliably determine the LED count. Film more lights for longer with their colors clearly visible.");
+    if (!allowUnknownCount && scan.count === null && scan.tracks.length) throw new Error("Cannot reliably determine the LED count. Film more lights for longer with their colors clearly visible.");
     onProgress?.(1);
     return scan;
   }
@@ -305,10 +355,26 @@ export function decodeWithLiveEvidence(tracks, evidence, { decode = decodeTracks
 export async function scanMoving(frames, { cache, cacheKey, analyze, concurrency, maxTracks, minSamples, onProgress, ...options } = {}) {
   const key = cacheKey && `${cacheKey}:v${PIPELINE_VERSION}:${maxTracks ?? MAX_RETAINED_TRACKS}:${minSamples ?? MIN_TRACK_SAMPLES}:${MAX_SPOTS_PER_FRAME}:${SPOT_SEPARATION}:${MIN_SPOT_CONTRAST}`;
   let tracks = key && cache ? await cache.get(key) : null;
+  let count;
   if (!tracks) {
-    tracks = await trackFrames(typeof frames === "function" ? frames() : frames, { analyze, concurrency, maxTracks, minSamples, onProgress });
+    tracks = await trackFrames(typeof frames === "function" ? frames() : frames, { analyze, concurrency, maxTracks: maxTracks ?? Infinity, minSamples, onProgress });
+    count = estimateTrackCount(tracks);
+    if (maxTracks === undefined) tracks = retainDecodeCandidates(tracks, count);
     tracks = tracks.map(t => ({ samples: t.samples.map(s => ({ time: s.time, x: s.x, y: s.y, features: s.features && s.features.map(v => +v.toFixed(4)) })) }));
     if (key && cache) await cache.set(key, tracks);
   }
-  return decodeTracks(tracks, options);
+  if (count === undefined) count = estimateTrackCount(tracks);
+  const indices = new Map(tracks.map((track, i) => [track, i]));
+  let decoded = [], calibration;
+  const result = decodeBudgetedTracks(tracks, [], { count, decode: (selected, _evidence, budgetOptions) => {
+    decoded = [];
+    calibration = undefined;
+    return decodeTracks(selected, { ...options, ...budgetOptions,
+      allowUnknownCount: budgetOptions.allowUnknownCount || options.allowUnknownCount,
+      onDecoded: (source, light) => decoded.push([indices.get(selected[source]), light]),
+      onCalibration: value => { calibration = value; } });
+  } });
+  if (calibration) options.onCalibration?.(calibration);
+  for (const [source, light] of decoded) options.onDecoded?.(source, light);
+  return result;
 }

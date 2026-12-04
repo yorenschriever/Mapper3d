@@ -1,9 +1,9 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { frameColors, wordSymbols } from "../web/code.js";
-import { MAX_RETAINED_TRACKS, MAX_SPOTS_PER_FRAME, MIN_SPOT_CONTRAST, SPOT_SEPARATION } from "../web/config.js";
+import { MAX_RETAINED_TRACKS, MAX_SPOTS_PER_FRAME, MIN_SPOT_CONTRAST, SPOT_SEPARATION, RETAINED_TRACKS_PER_LED } from "../web/config.js";
 import { consensusCount, decodeIndex, hardAgreement, indexScores, kmeans } from "../web/decode2.js";
-import { decodeTracks, PIPELINE_VERSION, scanMoving, trackFrames } from "../web/scan.js";
+import { decodeBudgetedTracks, decodeTracks, estimateTrackCount, PIPELINE_VERSION, retainDecodeCandidates, scanMoving, trackFrames } from "../web/scan.js";
 import { SpotTracker } from "../web/track.js";
 import { debugTracklets, indexDebugFrames } from "../web/debug-analysis.js";
 
@@ -139,6 +139,8 @@ test("decodes a count above 2000 using the fixed 60 ms period", () => {
   const sources = [], progress = [];
   const result = decodeTracks(tracks, { onDecoded: (source, light) => sources.push([source, light.index]),
     onProgress: fraction => progress.push(fraction) });
+  assert.equal(estimateTrackCount(tracks), 2001);
+  assert.equal(estimateTrackCount([]), null);
   assert.equal(result.count, 2001);
   assert.equal(result.period, 60);
   assert.deepEqual([...new Set(result.tracks.map(t => t.index))].sort((a, b) => a - b),
@@ -244,6 +246,82 @@ test("retains the configured number of tracks and supports an explicit override"
   const options = { minSamples: 1, analyze: () => spots };
   assert.equal((await trackFrames([{ time: 0 }], options)).length, Math.min(spots.length, MAX_RETAINED_TRACKS));
   assert.equal((await trackFrames([{ time: 0 }], { ...options, maxTracks: 600 })).length, 600);
+});
+
+test("budgets decoding from the count, preserves live evidence and covers later viewpoints", () => {
+  const tracks = Array.from({ length: 600 }, (_, id) => ({ id, samples: [{ time: id, features: [1] }] }));
+  const evidence = [{ id: 376 }];
+  const calls = [];
+  const decode = (input, entries, options) => {
+    calls.push({ input, entries, options });
+    return { count: 50, tracks: [] };
+  };
+  decodeBudgetedTracks(tracks, evidence, { count: 50, decode });
+  assert.equal(calls[0].input.length, 50 * RETAINED_TRACKS_PER_LED + 1);
+  assert.ok(calls[0].input.includes(tracks[376]));
+  assert.ok(calls[0].input.some(track => track.id > 550));
+  assert.equal(calls.length, 1);
+});
+
+test("uses the current limit when the count is unknown or contradicted", () => {
+  const tracks = Array.from({ length: 6000 }, (_, id) => ({ id, samples: [{ time: id }] }));
+  assert.equal(retainDecodeCandidates(tracks, null).length, MAX_RETAINED_TRACKS);
+  assert.equal(retainDecodeCandidates(tracks, 550).length, 550 * RETAINED_TRACKS_PER_LED);
+  const calls = [];
+  const decode = input => {
+    calls.push(input);
+    return { count: calls.length === 1 ? 51 : 50, tracks: [] };
+  };
+  decodeBudgetedTracks(tracks, [], { count: 50, decode });
+  assert.equal(calls[0].length, 50 * RETAINED_TRACKS_PER_LED);
+  assert.equal(calls[1].length, MAX_RETAINED_TRACKS);
+  assert.deepEqual(calls[1], tracks.slice(0, MAX_RETAINED_TRACKS));
+  calls.length = 0;
+  decodeBudgetedTracks(tracks, [], { count: null, decode });
+  assert.equal(calls.length, 1);
+  assert.deepEqual(calls[0], tracks.slice(0, MAX_RETAINED_TRACKS));
+});
+
+test("scanMoving budgets cached tracks and reports their original source indices", async () => {
+  const colors = [[1, 0, 0], [0, 1, 0], [0, 0, 1], [.707, .707, 0], [.707, 0, .707]];
+  const tracks = Array.from({ length: 40 }, (_, source) => {
+    const word = frameColors(source % 3, 3);
+    return { samples: Array.from({ length: 168 }, (_, i) => {
+      const time = i * 30, color = colors[word[Math.floor(time / 60) % word.length]];
+      return { time, x: source, y: 0, features: [...color, 0, ...color, ...color] };
+    }) };
+  });
+  const decoded = [];
+  let calibration;
+  const result = await scanMoving([], { cacheKey: "cached", cache: { get: async () => tracks },
+    onDecoded: (source, light) => decoded.push([source, light.index]),
+    onCalibration: value => { calibration = value; } });
+  assert.equal(result.count, 3);
+  assert.equal(calibration.count, 3);
+  assert.equal(decoded.length, 3 * RETAINED_TRACKS_PER_LED);
+  assert.ok(decoded.every(([source, index]) => source % 3 === index));
+  assert.ok(decoded.some(([source]) => source >= 30));
+});
+
+test("solve worker can estimate the count before the full decode", async () => {
+  const colors = [[1, 0, 0], [0, 1, 0], [0, 0, 1], [.707, .707, 0], [.707, 0, .707]];
+  const tracks = Array.from({ length: 8 }, (_, index) => {
+    const word = frameColors(index, 20);
+    return { samples: Array.from({ length: 168 }, (_, i) => {
+      const time = i * 30, color = colors[word[Math.floor(time / 60) % word.length]];
+      return { time, features: [...color, 0, ...color, ...color] };
+    }) };
+  });
+  const messages = [], previousSelf = globalThis.self;
+  globalThis.self = { postMessage: message => messages.push(message) };
+  try {
+    await import("../web/solve-worker.js?count-probe");
+    await globalThis.self.onmessage({ data: { type: "estimateCount", tracks } });
+  } finally {
+    if (previousSelf === undefined) delete globalThis.self;
+    else globalThis.self = previousSelf;
+  }
+  assert.deepEqual(messages, [{ estimatedCount: 20 }]);
 });
 
 test("does not reuse a track cache created without the configured spot separation", async () => {

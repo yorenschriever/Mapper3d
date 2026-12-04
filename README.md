@@ -195,13 +195,17 @@ you to verify it in the preview.
 The scan runs locally. Frame analysis finds and tracks bright spots, then
 decodes the shared LED color sequence and reconstructs cameras and lights.
 Edit `web/config.js` to configure the minimum spot contrast, maximum spots per
-frame, retained tracklets and spot separation. Lowering `MIN_SPOT_CONTRAST`
+frame, retained tracklets, tracklets per LED and spot separation. Lowering `MIN_SPOT_CONTRAST`
 can detect dimmer spots but also adds clutter. Higher limits can increase
 processing time, memory use and false candidates. The final scan keeps tracks
 with at least 30 color samples, rejects those that do not repeat over a code
-cycle when long enough to check, and prioritizes the most color samples up to
-`MAX_RETAINED_TRACKS`. Tracklets used by live guidance are also retained.
-The decoder calibrates shared colors and timing, then tests all retained tracks
+cycle when long enough to check, and prioritizes the most color samples. The decoder
+uses the count from live guidance when available, otherwise it estimates the count
+from the best-sampled tracklets. It decodes up to `RETAINED_TRACKS_PER_LED` times that count,
+reserving some of the budget for observations across the recording. If the count is
+unknown or the selected tracks do not confirm it, it falls back to
+`MAX_RETAINED_TRACKS`. Tracklets used by live guidance are also retained and checked.
+The decoder calibrates shared colors and timing, then tests the selected tracks
 against the code and shuffled-sample confidence thresholds. Closely spaced or overlapping
 lights can contaminate each other's color samples. Reconstruction needs enough parallax
 and non-flat structure; frames with too few known lights may be skipped.

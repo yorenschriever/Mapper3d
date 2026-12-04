@@ -1,7 +1,7 @@
 import { AnalysisPool } from "./pool.js";
 import { videoFrames, videoReadError } from "./capture.js";
 import { openVideoFile } from "./file-video.js";
-import { retainLiveTracks, trackFrames } from "./scan.js";
+import { countProbeTracks, retainDecodeCandidates, retainLiveTracks, trackFrames } from "./scan.js";
 import { describeError, trace } from "./diagnostics.js";
 import { GUIDANCE_CYCLE, LiveTrackQueue, liveSnapshot, updateLiveEvidence, updateLiveFeedback, waitForLiveCheck } from "./live-guidance.js";
 
@@ -23,12 +23,28 @@ export function spawnAnalyzer() {
   };
 }
 
-function solve(tracks, { width, height, initialPair, evidence }, onProgress, cancel) {
+function solve(tracks, { width, height, initialPair, evidence, count }, onProgress, cancel) {
   return new Promise((resolve, reject) => {
     const worker = new Worker(new URL("./solve-worker.js", import.meta.url), { type: "module" });
     let status, fraction = 0;
+    const pack = input => input.map(t => ({ id: t.id, samples: t.samples.map(s => ({
+      time: s.time, x: s.x, y: s.y, features: s.features && s.features.map(v => +v.toFixed(4)),
+    })) }));
+    const start = estimatedCount => {
+      try {
+        const candidates = retainDecodeCandidates(tracks, estimatedCount);
+        if (evidence.length) retainLiveTracks(candidates, tracks, evidence);
+        const packed = pack(candidates);
+        trace.update({ tracks: packed.length, samples: packed.reduce((sum, t) => sum + t.samples.length, 0) });
+        worker.postMessage({ tracks: packed, width, height, initialPair, evidence, count: estimatedCount });
+      } catch (error) {
+        worker.terminate();
+        reject(error);
+      }
+    };
     cancel?.addEventListener("abort", () => { worker.terminate(); reject(new Error("Cancelled")); });
     worker.onmessage = ({ data }) => {
+      if ("estimatedCount" in data) return start(data.estimatedCount);
       if (data.progress !== undefined) { fraction = data.progress; trace.update({ solve: Math.round(fraction * 100) }); return onProgress({ fraction, status }); }
       if (data.status) { status = data.status; return onProgress({ fraction, status }); }
       if (data.stage) return trace.update({ stage: data.stage });
@@ -43,7 +59,8 @@ function solve(tracks, { width, height, initialPair, evidence }, onProgress, can
       reject(new Error(`${e.message || "The solving worker stopped without a message, most likely because it ran out of memory"}${where}`));
     };
     worker.onmessageerror = () => { worker.terminate(); reject(new Error("The solving worker sent data that could not be read")); };
-    worker.postMessage({ tracks, width, height, initialPair, evidence });
+    if (Number.isInteger(count) && count >= 1 && count <= 10000) start(count);
+    else worker.postMessage({ type: "estimateCount", tracks: countProbeTracks(tracks).map(({ samples }) => ({ samples })) });
   });
 }
 
@@ -142,6 +159,7 @@ async function scanSource({ file, stream }, { signal, cancel, onProgress = () =>
     tracks = await trackFrames(frames, {
       analyze: frame => pool.analyze(frame, file ? undefined : { guidance: true }),
       concurrency: workerCount + 2,
+      maxTracks: Infinity,
       onProgress: ({ frames, tracks: n, time, spots, motion, changedTracks, getTracks }) => {
         analyzed = frames;
         firstTime ??= time;
@@ -191,13 +209,10 @@ async function scanSource({ file, stream }, { signal, cancel, onProgress = () =>
     feedbackWorker?.terminate();
     preview?.replaceChildren();
   }
-  trace.update({ stage: "packing the tracks" });
-  tracks = tracks.map(t => ({ id: t.id, samples: t.samples.map(s => ({ time: s.time, x: s.x, y: s.y, features: s.features && s.features.map(v => +v.toFixed(4)) })) }));
-
   if (cancel?.aborted) throw new Error("Cancelled");
   if (file && !tracks.length) throw new Error(`No lights could be decoded (${analyzed} frames analysed, ${duration.toFixed(1)} s video, ${width}x${height}). Film the whole string for longer, in a darker room.`);
   trace.update({ phase: "solve", solve: 0, stage: undefined, tracks: tracks.length, samples: tracks.reduce((sum, t) => sum + t.samples.length, 0) });
   onProgress({ phase: "solve", fraction: 0 });
   const evidence = [...liveEvidence.values()];
-  return solve(tracks, { width, height, initialPair, evidence }, progress => onProgress({ phase: "solve", ...progress }), cancel);
+  return solve(tracks, { width, height, initialPair, evidence, count: live.count }, progress => onProgress({ phase: "solve", ...progress }), cancel);
 }

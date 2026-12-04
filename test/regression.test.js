@@ -7,8 +7,8 @@ import { fileURLToPath } from "node:url";
 import { nodePool } from "../scripts/node-pool.js";
 import { nodePosePool } from "../scripts/pose-pool.js";
 import { PERIOD_MS } from "../web/code.js";
-import { MAX_BUNDLE_POINTS, MAX_RETAINED_TRACKS, MAX_SPOTS_PER_FRAME, MIN_SPOT_CONTRAST, SPOT_SEPARATION } from "../web/config.js";
-import { decodeWithLiveEvidence, trackFrames } from "../web/scan.js";
+import { MAX_BUNDLE_POINTS, MAX_RETAINED_TRACKS, MAX_SPOTS_PER_FRAME, MIN_SPOT_CONTRAST, SPOT_SEPARATION, RETAINED_TRACKS_PER_LED } from "../web/config.js";
+import { decodeBudgetedTracks, estimateTrackCount, retainDecodeCandidates, trackFrames } from "../web/scan.js";
 import { framesFromTracks, reconstructParallel } from "../web/reconstruct.js";
 import cases from "./regression-tests.js";
 
@@ -99,6 +99,7 @@ for (const scenario of cases) {
     try {
       tracks = await trackFrames(readFrames(file, video), {
         analyze: frame => pool.analyze(frame), concurrency: pool.size + 2,
+        maxTracks: Infinity,
         onProgress: update => {
           for (const track of update.changedTracks) totalTracklets = Math.max(totalTracklets, track.id + 1);
           getTracks = update.getTracks;
@@ -111,13 +112,15 @@ for (const scenario of cases) {
     assert.ok(getTracks, "recording contains frames");
     const candidateTracklets = getTracks().length;
     getTracks = null;
+    const estimatedCount = estimateTrackCount(tracks);
+    tracks = retainDecodeCandidates(tracks, estimatedCount);
     const retainedTracklets = tracks.length;
     tracks = tracks.map(track => ({ id: track.id, samples: track.samples.map(sample => ({
       time: sample.time, x: sample.x, y: sample.y,
       features: sample.features && sample.features.map(value => +value.toFixed(4)),
     })) }));
     const decodingStart = performance.now();
-    const scan = decodeWithLiveEvidence(tracks, []);
+    const scan = decodeBudgetedTracks(tracks, [], { count: estimatedCount });
     assert.ok(scan.tracks.length, "at least one tracklet decoded");
     const reconstructionStart = performance.now();
     const posePool = nodePosePool();
@@ -132,8 +135,9 @@ for (const scenario of cases) {
     const actual = {
       settings: {
         maxSpotsPerFrame: MAX_SPOTS_PER_FRAME, maxRetainedTracks: MAX_RETAINED_TRACKS,
-        spotSeparation: SPOT_SEPARATION, minSpotContrast: MIN_SPOT_CONTRAST, maxBundlePoints: MAX_BUNDLE_POINTS,
+        spotSeparation: SPOT_SEPARATION, minSpotContrast: MIN_SPOT_CONTRAST, maxBundlePoints: MAX_BUNDLE_POINTS, retainedTracksPerLed: RETAINED_TRACKS_PER_LED,
       },
+      estimatedCount,
       count: scan.count,
       decodedLeds: decodedIds.size,
       missingDecodedIds: Array.from({ length: scenario.leds }, (_, id) => id).filter(id => !decodedIds.has(id)),
