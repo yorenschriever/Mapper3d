@@ -1,5 +1,5 @@
 import { decodeBudgetedTracks, estimateTrackCount } from "./scan.js";
-import { framesFromTracks, modelToJson, reconstructParallel } from "./reconstruct.js";
+import { framesFromTracks, modelToJson, reconstructSlamParallel } from "./reconstruct.js";
 import { PosePool } from "./pose-pool.js";
 
 // Web Worker: decodes tracklets and reconstructs the lights, off the UI thread.
@@ -43,7 +43,7 @@ self.onmessage = async ({ data: { type, tracks, width, height, initialPair, evid
         terminate: () => worker.terminate(),
       };
     }, Math.max(1, Math.min(navigator.hardwareConcurrency || 4, 4)));
-    const model = await reconstructParallel(framesFromTracks(scan.tracks, 4, initialPair ? [initialPair.timeA, initialPair.timeB] : []), {
+    const model = await reconstructSlamParallel(framesFromTracks(scan.tracks, 4, initialPair ? [initialPair.timeA, initialPair.timeB] : []), {
       width, height, initialPair,
       log: message => self.postMessage({ log: message }),
       onProgress: fraction => progress(decodeShare + (1 - decodeShare) * fraction),

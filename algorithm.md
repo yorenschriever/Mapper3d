@@ -784,6 +784,34 @@ Output error is based on reprojection, not externally measured world-space
 accuracy. Sparse, nearly planar or poor-parallax scenes can produce low
 reprojection errors yet inaccurate depth.
 
+### 12.4 Default offline keyframe mapper
+
+The viewer's final reconstruction uses `reconstructSlamParallel`, an
+experimental SLAM-style variant of this solver. It does not implement a
+separate loop-closure detector. First keep
+alternate reconstruction frames and the last frame, then restore additional
+frames as needed when an ID has fewer than two selected observations; retain
+the times of a supplied initial pair as well. It uses
+the same starting-pair search, point matching, robust triangulation and
+registration as the standard solver. Every ten added cameras, its six
+fixed-focal bundle iterations use at most the 20 registered cameras nearest
+the new camera and their observed backbone points. The first camera in that
+window is fixed, unless the original reference camera is present. Later
+global bundle adjustment and shared LED IDs help align the map, but there is
+no guarantee that local optimization preserves global consistency.
+If the keyframe attempt cannot initialize a 3D model and returns a flat
+projection, report a retry and run the full-frame SfM solver on the original
+frames. If that also fails to initialize, use its flat projection from the
+best original frame. Reserve the last 10% of progress for a possible retry;
+otherwise report completion after the keyframe solve.
+
+Run `COMPARE_RECONSTRUCTION=1 node --test test/regression.test.js` to measure
+the default keyframe mapper and full-frame SfM on the same decoded observations. Each
+reports exclusive stage wall times, including shared frame grouping, plus
+coverage and reprojection on common observations. Reconstruction quality and
+runtime are workload dependent; neither reprojection error nor speed alone
+demonstrates accurate 3D geometry.
+
 ## 13. Output, limits and implementation considerations
 
 The viewer centers and normalizes the model, levels it using the least-spread

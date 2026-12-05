@@ -248,7 +248,7 @@ Run the headless video regressions separately with:
 node --test test/regression.test.js
 ```
 
-They use the recordings and baselines listed in `test/regression-tests.js`,
+They use the viewer's keyframe mapper with the recordings and baselines listed in `test/regression-tests.js`,
 report tracking and decoding counts, and check decoded and reconstructed
 coverage, previously decoded IDs, reprojection error, and total processing time
 (at most 20% above the baseline). They report timings for individual stages and
@@ -261,6 +261,24 @@ results and settings before updating the case baselines. The current baselines
 were measured with `MAX_RETAINED_TRACKS = 4000`.
 These tests can take several minutes and do not verify decoded IDs against
 ground truth or absolute 3D accuracy.
+
+To compare the default offline SLAM-style keyframe mapper with the full-frame
+SfM solver on the same decoded observations, run:
+
+```sh
+COMPARE_RECONSTRUCTION=1 node --test test/regression.test.js
+```
+
+The diagnostics include per-stage wall times, point and camera counts, and
+reprojection errors on each model and their common observations. Both paths
+share the initial frame grouping; its time is shown in both totals. This runs
+both solvers, so the complete test takes longer than the usual regression.
+The default mapper uses alternating keyframes, restores views for sparsely
+observed IDs, and performs local bundle adjustment during mapping followed by
+global refinement. If keyframe initialization fails, it retries full-frame SfM
+before falling back to a flat projection. The mapper is experimental, not a
+full SLAM system with explicit loop-closure detection. Lower reprojection error
+does not prove more accurate 3D positions, and coverage may differ from SfM.
 
 ## Optical protocol v2
 

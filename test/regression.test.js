@@ -9,7 +9,8 @@ import { nodePosePool } from "../scripts/pose-pool.js";
 import { PERIOD_MS } from "../web/code.js";
 import { MAX_BUNDLE_POINTS, MAX_RETAINED_TRACKS, MAX_SPOTS_PER_FRAME, MIN_SPOT_CONTRAST, SPOT_SEPARATION, RETAINED_TRACKS_PER_LED } from "../web/config.js";
 import { decodeBudgetedTracks, estimateTrackCount, retainDecodeCandidates, trackFrames } from "../web/scan.js";
-import { framesFromTracks, reconstructParallel } from "../web/reconstruct.js";
+import { framesFromTracks, reconstructParallel, reconstructSlamParallel } from "../web/reconstruct.js";
+import { reprojection } from "../web/sfm.js";
 import cases from "./regression-tests.js";
 
 function probeVideo(file) {
@@ -123,14 +124,24 @@ for (const scenario of cases) {
     const scan = decodeBudgetedTracks(tracks, [], { count: estimatedCount });
     assert.ok(scan.tracks.length, "at least one tracklet decoded");
     const reconstructionStart = performance.now();
+    const compare = process.env.COMPARE_RECONSTRUCTION === "1";
+    const frames = framesFromTracks(scan.tracks, 4);
+    const groupingMs = performance.now() - reconstructionStart;
+    const slamTimings = compare ? {} : undefined;
     const posePool = nodePosePool();
-    let model;
+    let model, sfmModel, sfmTimings, sfmMs, end;
     try {
-      model = await reconstructParallel(framesFromTracks(scan.tracks, 4), { width: video.width, height: video.height }, posePool);
+      model = await reconstructSlamParallel(frames, { width: video.width, height: video.height, timings: slamTimings }, posePool);
+      end = performance.now();
+      if (compare) {
+        sfmTimings = {};
+        const start = performance.now();
+        sfmModel = await reconstructParallel(frames, { width: video.width, height: video.height, timings: sfmTimings }, posePool);
+        sfmMs = performance.now() - start;
+      }
     } finally {
       posePool.terminate();
     }
-    const end = performance.now();
     const decodedIds = new Set(scan.tracks.map(track => track.index));
     const actual = {
       settings: {
@@ -159,6 +170,48 @@ for (const scenario of cases) {
       },
     };
     t.diagnostic(JSON.stringify(actual));
+    if (compare) {
+      const summarize = (candidate, timings, elapsed) => ({
+        modelKind: candidate.kind ?? "3d",
+        reconstructedLeds: candidate.points.size,
+        missingIds: [...decodedIds].filter(id => !candidate.points.has(id)).sort((a, b) => a - b),
+        registeredViews: candidate.cameras.length,
+        medianErrorPx: candidate.medianError,
+        rmsErrorPx: candidate.rms,
+        timingsMs: { grouping: groupingMs, ...timings,
+          other: Math.max(0, elapsed - Object.values(timings).reduce((sum, value) => sum + value, 0)),
+          total: elapsed + groupingMs },
+      });
+      const sfmCameras = new Map(sfmModel.cameras.map(camera => [camera.time, camera]));
+      const slamCameras = new Map(model.cameras.map(camera => [camera.time, camera]));
+      const sharedErrors = { sfm: [], slam: [] };
+      let sharedCandidates = 0;
+      for (const frame of frames) {
+        const first = sfmCameras.get(frame.time), second = slamCameras.get(frame.time);
+        if (!first || !second) continue;
+        for (const [id, choices] of frame.observations) {
+          const a = sfmModel.points.get(id), b = model.points.get(id);
+          if (!a || !b) continue;
+          sharedCandidates++;
+          const o = choices.reduce((best, value) => value.margin > best.margin ? value : best);
+          const e1 = reprojection(first, sfmModel.focal, video.width / 2, video.height / 2, a, o);
+          const e2 = reprojection(second, model.focal, video.width / 2, video.height / 2, b, o);
+          if (e1.z > 0 && e2.z > 0 && Number.isFinite(e1.error) && Number.isFinite(e2.error)) {
+            sharedErrors.sfm.push(e1.error); sharedErrors.slam.push(e2.error);
+          }
+        }
+      }
+      const errorStats = values => {
+        values.sort((a, b) => a - b);
+        return { median: values.length ? values[values.length >> 1] : null,
+          rms: values.length ? Math.sqrt(values.reduce((sum, error) => sum + error ** 2, 0) / values.length) : null };
+      };
+      t.diagnostic(JSON.stringify({ comparison: scenario.name, decodedLeds: decodedIds.size,
+        sfm: summarize(sfmModel, sfmTimings, sfmMs),
+        slam: summarize(model, slamTimings, end - reconstructionStart - groupingMs),
+        commonObservations: { candidates: sharedCandidates, valid: sharedErrors.sfm.length,
+          sfm: errorStats(sharedErrors.sfm), slam: errorStats(sharedErrors.slam) } }));
+    }
     if (actual.count !== scenario.leds) {
       t.diagnostic(`Decoded count ${actual.count} differs from the case's ${scenario.leds} LEDs.`);
     }

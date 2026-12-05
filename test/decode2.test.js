@@ -6,6 +6,7 @@ import { consensusCount, decodeIndex, decodeLikelihoods, hardAgreement, indexSco
 import { decodeBudgetedTracks, decodeTracks, estimateTrackCount, PIPELINE_VERSION, retainDecodeCandidates, scanMoving, trackFrames } from "../web/scan.js";
 import { SpotTracker } from "../web/track.js";
 import { debugTracklets, indexDebugFrames } from "../web/debug-analysis.js";
+import { solvePose } from "../web/pose-worker.js";
 
 function evidence(index, count, weight = 10) {
   const likelihoods = frameColors(index, count).map(color => Array.from({ length: 5 }, (_, c) => c === color ? 0 : -weight));
@@ -178,24 +179,43 @@ test("decodes a count above 2000 using the fixed 60 ms period", () => {
 
 test("solve worker reports monotonic progress until the model is ready", async () => {
   const colors = [[1, 0, 0], [0, 1, 0], [0, 0, 1], [.707, .707, 0], [.707, 0, .707]];
-  const tracks = Array.from({ length: 8 }, (_, id) => {
+  const tracks = Array.from({ length: 20 }, (_, id) => {
     const word = frameColors(id, 20);
+    const x = (id % 5 - 2) * 0.3, y = (Math.floor(id / 5) - 2) * 0.25, z = 3 + (id * 7 % 9) * 0.1;
     return { id, samples: Array.from({ length: 240 }, (_, i) => {
       const time = i * 1000 / 60, color = colors[word[Math.floor(time / 60) % word.length]];
-      return { time, x: id * 20, y: 100, features: [...color, 0, ...color, ...color] };
+      return { time, x: 640 + 844.8 * (x - i * 0.008) / z, y: 360 + 844.8 * y / z,
+        features: [...color, 0, ...color, ...color] };
     }) };
   });
-  const messages = [], previousSelf = globalThis.self;
+  const messages = [], previousSelf = globalThis.self, previousWorker = globalThis.Worker;
+  const previousNavigator = Object.getOwnPropertyDescriptor(globalThis, "navigator");
   globalThis.self = { postMessage: message => messages.push(message) };
+  Object.defineProperty(globalThis, "navigator", { value: { hardwareConcurrency: 2 }, configurable: true });
+  globalThis.Worker = class {
+    postMessage(message) {
+      queueMicrotask(() => {
+        try { this.onmessage({ data: solvePose(message) }); }
+        catch (error) { this.onerror({ message: error.message }); }
+      });
+    }
+    terminate() {}
+  };
   try {
     await import("../web/solve-worker.js");
-    globalThis.self.onmessage({ data: { tracks, width: 1280, height: 720 } });
+    await globalThis.self.onmessage({ data: { tracks, width: 1280, height: 720 } });
   } finally {
     if (previousSelf === undefined) delete globalThis.self;
     else globalThis.self = previousSelf;
+    if (previousWorker === undefined) delete globalThis.Worker;
+    else globalThis.Worker = previousWorker;
+    if (previousNavigator) Object.defineProperty(globalThis, "navigator", previousNavigator);
+    else delete globalThis.navigator;
   }
   assert.equal(messages.find(message => message.error)?.error, undefined);
   assert.equal(messages.at(-1).model.count, 20);
+  assert.notEqual(messages.at(-1).model.kind, "projection");
+  assert.ok(messages.at(-1).model.cameras.length > 2 && messages.at(-1).model.cameras.length <= 31);
   const progress = messages.filter(message => message.progress !== undefined).map(message => message.progress);
   assert.ok(progress.length >= 2);
   assert.equal(progress[0], 0);

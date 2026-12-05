@@ -2,7 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { nodePosePool } from "../scripts/pose-pool.js";
 import { PosePool } from "../web/pose-pool.js";
-import { findStartingPair, reconstruct, reconstructParallel } from "../web/reconstruct.js";
+import { findStartingPair, reconstruct, reconstructParallel, reconstructSlamParallel, selectSlamKeyframes } from "../web/reconstruct.js";
 import { bundleAdjust, reprojection } from "../web/sfm.js";
 
 test("bundle adjustment handles sparse observations and keeps the reference camera fixed", () => {
@@ -38,6 +38,7 @@ test("parallel starting poses produce the same reconstruction and reuse cached p
   const pool = nodePosePool(2);
   try {
     assert.deepEqual(await reconstructParallel(frames, { width, height }, pool), reconstruct(frames, { width, height }));
+    assert.deepEqual(await reconstructParallel(frames, { width, height, timings: {} }, pool), reconstruct(frames, { width, height }));
     const found = findStartingPair(frames, { width, height });
     assert.ok(found.pair);
     const initialPair = { timeA: frames[found.pair.a].time, timeB: frames[found.pair.b].time, relative: found.relative };
@@ -48,6 +49,88 @@ test("parallel starting poses produce the same reconstruction and reuse cached p
       /worker failed/);
     const still = frames.map(frame => ({ ...frame, observations: frames[0].observations }));
     assert.deepEqual(await reconstructParallel(still, { width, height }, pool), reconstruct(still, { width, height }));
+  } finally {
+    pool.terminate();
+  }
+});
+
+test("keyframe selection retains scarce LED observations", () => {
+  const frames = Array.from({ length: 8 }, (_, time) => ({
+    time, observations: new Map([[0, [{ x: time, y: 0, margin: 1 }]]]),
+  }));
+  frames[1].observations.set(1, [{ x: 1, y: 1, margin: 1 }]);
+  frames[3].observations.set(1, [{ x: 3, y: 1, margin: 1 }]);
+  const selected = selectSlamKeyframes(frames);
+  assert.ok(selected.includes(frames[1]) && selected.includes(frames[3]));
+  assert.ok(selected.length < frames.length);
+  assert.ok(selectSlamKeyframes(frames, [5]).includes(frames[5]));
+  assert.deepEqual(selectSlamKeyframes([]), []);
+});
+
+test("experimental keyframe reconstruction produces a 3D model and stage timings", { timeout: 120000 }, async () => {
+  const width = 1280, height = 720, focal = 0.66 * width;
+  const points = Array.from({ length: 20 }, (_, i) => [(i % 5 - 2) * 0.3, (Math.floor(i / 5) - 2) * 0.25, 3 + (i * 7 % 9) * 0.1]);
+  const frames = Array.from({ length: 48 }, (_, k) => ({
+    time: k,
+    observations: new Map(points.map(([x, y, z], id) => [id, [{
+      x: width / 2 + focal * (x - k * 0.04) / z, y: height / 2 + focal * y / z, margin: 10,
+    }]])),
+  }));
+  const pool = nodePosePool(2), timings = {};
+  try {
+    const model = await reconstructSlamParallel(frames, { width, height, timings }, pool);
+    assert.notEqual(model.kind, "projection");
+    assert.equal(model.points.size, points.length);
+    assert.ok(model.cameras.length >= 6 && model.cameras.length < frames.length);
+    assert.ok(model.medianError < 1, `median reprojection error: ${model.medianError}`);
+    for (const stage of ["keyframeSelection", "preparation", "initialization", "registration", "mappingTriangulation", "finalTriangulation", "localBundleAdjustment", "bundleAdjustment"]) {
+      assert.ok(Number.isFinite(timings[stage]) && timings[stage] >= 0, stage);
+    }
+    const still = frames.map(frame => ({ ...frame, observations: frames[0].observations }));
+    const fallback = await reconstructSlamParallel(still, { width, height }, pool);
+    assert.equal(fallback.kind, "projection");
+    assert.equal(fallback.points.size, points.length);
+  } finally {
+    pool.terminate();
+  }
+});
+
+test("keyframe initialization failure retries all views before projecting", async () => {
+  const ids = [[0, 1], [], [2, 3], [0, 1, 2, 3], [0, 1], [], [2, 3], [], []];
+  const frames = ids.map((visible, time) => ({
+    time, observations: new Map(visible.map(id => [id, [{ x: 100 + id * 20, y: 100, margin: 1 }]])),
+  }));
+  const stages = [], progress = [];
+  const model = await reconstructSlamParallel(frames, {
+    width: 1280, height: 720, onStage: stage => stages.push(stage), onProgress: value => progress.push(value),
+  }, { map: async () => { throw new Error("no pose jobs expected"); } });
+  assert.equal(model.kind, "projection");
+  assert.equal(model.points.size, 4);
+  assert.ok(stages.includes("Retrying reconstruction with all viewpoints"));
+  assert.equal(progress.at(-1), 1);
+  assert.ok(progress.every((value, i) => !i || value >= progress[i - 1]));
+});
+
+test("full-frame retry recovers a starting pair missed by the keyframe search", async () => {
+  const width = 1280, height = 720, focal = 0.66 * width;
+  const points = Array.from({ length: 20 }, (_, i) => [(i % 5 - 2) * 0.3, (Math.floor(i / 5) - 2) * 0.25, 3 + (i * 7 % 9) * 0.1]);
+  const frames = Array.from({ length: 24 }, (_, k) => ({
+    time: k,
+    observations: new Map(points.map(([x, y, z], id) => [id, [{
+      x: width / 2 + focal * (x - (k % 4 === 2 ? k * 0.04 : 0)) / z,
+      y: height / 2 + focal * y / z, margin: 10,
+    }]])),
+  }));
+  const pool = nodePosePool(2), stages = [], progress = [];
+  try {
+    const model = await reconstructSlamParallel(frames, {
+      width, height, onStage: stage => stages.push(stage), onProgress: value => progress.push(value),
+    }, pool);
+    assert.ok(stages.includes("Retrying reconstruction with all viewpoints"));
+    assert.notEqual(model.kind, "projection");
+    assert.equal(model.points.size, points.length);
+    assert.equal(progress.at(-1), 1);
+    assert.ok(progress.every((value, i) => !i || value >= progress[i - 1]));
   } finally {
     pool.terminate();
   }

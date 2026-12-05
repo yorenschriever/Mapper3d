@@ -9,6 +9,31 @@ function seededRandom(seed) {
 }
 
 const IDENTITY = [1, 0, 0, 0, 1, 0, 0, 0, 1];
+
+function measured(timings, stage, fn) {
+  if (!timings) return fn();
+  const start = performance.now();
+  try { return fn(); } finally { timings[stage] = (timings[stage] ?? 0) + performance.now() - start; }
+}
+
+/** Retain alternating frames and restore views needed to cover IDs seen fewer than twice. */
+export function selectSlamKeyframes(frames, extraTimes = []) {
+  const selected = new Set(), counts = new Map();
+  const extra = new Set(extraTimes);
+  const add = k => {
+    if (selected.has(k)) return;
+    selected.add(k);
+    for (const id of frames[k].observations.keys()) counts.set(id, (counts.get(id) ?? 0) + 1);
+  };
+  for (let k = 0; k < frames.length; k += 2) add(k);
+  if (frames.length) add(frames.length - 1);
+  frames.forEach((frame, k) => { if (extra.has(frame.time)) add(k); });
+  frames.forEach((frame, k) => {
+    if ([...frame.observations.keys()].some(id => (counts.get(id) ?? 0) < 2)) add(k);
+  });
+  return frames.filter((_, k) => selected.has(k));
+}
+
 function selectBundlePoints(frames, width, height) {
   const cellsById = new Map();
   frames.forEach((frame, k) => {
@@ -181,11 +206,12 @@ export function reconstruct(frames, { width, height, focal = 0.66 * width, log =
 /** Evaluates independent starting poses in a worker pool; the rest of reconstruction is unchanged. */
 export async function reconstructParallel(frames, options, pool) {
   const { width, height, focal = 0.66 * width, initialPair, onProgress = () => {}, onStage = () => {},
-    random = seededRandom(1) } = options;
-  const { chosen } = chooseObservations(frames, width, height);
+    random = seededRandom(1), timings } = options;
+  const { chosen } = measured(timings, "preparation", () => chooseObservations(frames, width, height));
   if (reuseStartingPair(frames, chosen, initialPair, { width, height, focal })) {
     return reconstructImpl(frames, { ...options, focal, random });
   }
+  const started = timings && performance.now();
   onStage("Finding a starting viewpoint");
   const search = startingPairSearch(frames, chosen, { width, height, focal, onProgress: fraction => onProgress(0.18 * fraction) });
   let step = search.next();
@@ -204,18 +230,38 @@ export async function reconstructParallel(frames, options, pool) {
     });
     step = search.next(await pool.map(jobs));
   }
+  if (timings) timings.initialization = (timings.initialization ?? 0) + performance.now() - started;
   return reconstructImpl(frames, { ...options, focal, random }, step.value);
 }
 
-function reconstructImpl(frames, { width, height, focal = 0.66 * width, log = () => {}, onProgress = () => {}, onStage = () => {}, random = seededRandom(1), initialPair }, preparedPair) {
+/** Offline keyframe mapping with a full-frame retry if initialization fails. */
+export async function reconstructSlamParallel(frames, options, pool) {
+  const extra = options.initialPair ? [options.initialPair.timeA, options.initialPair.timeB] : [];
+  const keyframes = measured(options.timings, "keyframeSelection", () => selectSlamKeyframes(frames, extra));
+  const onProgress = options.onProgress;
+  const result = await reconstructParallel(keyframes, {
+    ...options, slam: true, onProgress: onProgress && (fraction => onProgress(0.9 * fraction)),
+  }, pool);
+  if (result.kind === "projection") {
+    options.log?.("keyframe initialization failed; retrying with all viewpoints");
+    options.onStage?.("Retrying reconstruction with all viewpoints");
+    return reconstructParallel(frames, {
+      ...options, slam: false, onProgress: onProgress && (fraction => onProgress(0.9 + 0.1 * fraction)),
+    }, pool);
+  }
+  onProgress?.(1);
+  return result;
+}
+
+function reconstructImpl(frames, { width, height, focal = 0.66 * width, log = () => {}, onProgress = () => {}, onStage = () => {}, random = seededRandom(1), initialPair, timings, slam = false }, preparedPair) {
   const cx = width / 2, cy = height / 2;
-  const { allChosen, chosen, bundleIds } = chooseObservations(frames, width, height);
+  const { allChosen, chosen, bundleIds } = measured(timings, "preparation", () => chooseObservations(frames, width, height));
   log(`bundle adjustment: ${bundleIds.size} selected lights`);
   onStage("Finding a starting viewpoint");
   const reused = reuseStartingPair(frames, chosen, initialPair, { width, height, focal });
   if (reused) log("using validated live starting pair");
-  const { pair, relative, mostShared, mostDisparity } = reused ?? preparedPair ?? startingPair(frames, chosen,
-    { width, height, focal, random, onProgress: fraction => onProgress(0.18 * fraction) });
+  const { pair, relative, mostShared, mostDisparity } = reused ?? preparedPair ?? measured(timings, "initialization", () =>
+    startingPair(frames, chosen, { width, height, focal, random, onProgress: fraction => onProgress(0.18 * fraction) }));
   if (!pair) {
     const decoded = new Set(chosen.flatMap(c => [...c.keys()])).size;
     const reference = allChosen.reduce((best, frame) => frame.size > best.size ? frame : best, new Map());
@@ -265,7 +311,7 @@ function reconstructImpl(frames, { width, height, focal = 0.66 * width, log = ()
     }
     return bestViews;
   };
-  const triangulateNew = (observations = chosen, progress) => {
+  const triangulateNew = (observations = chosen, progress) => measured(timings, observations === chosen ? "mappingTriangulation" : "finalTriangulation", () => {
     const ids = new Set(frames.flatMap((_, k) => cameras.has(k) ? [...observations[k].keys()] : []));
     let completed = 0;
     for (const id of ids) {
@@ -286,13 +332,16 @@ function reconstructImpl(frames, { width, height, focal = 0.66 * width, log = ()
       }
       if (good >= Math.max(2, views.length * 0.7) && angle > 0.04) points.set(id, X);
     }
-  };
-  const adjust = (iterations, refineFocal = false, progress) => {
-    const order = [...cameras.keys()].sort((a, b) => a - b);
+  });
+  const adjust = (iterations, refineFocal = false, progress, localTo = null) => measured(timings, slam && localTo !== null ? "localBundleAdjustment" : "bundleAdjustment", () => {
+    let order = [...cameras.keys()];
+    if (slam && localTo !== null) order = order.sort((a, b) => Math.abs(a - localTo) - Math.abs(b - localTo)).slice(0, 20);
+    order.sort((a, b) => a - b);
     const camIndex = new Map(order.map((k, i) => [k, i]));
-    const ids = [...points.keys()], pointIndex = new Map(ids.map((id, i) => [id, i]));
-    // The reference camera (frame pair.a) must be camera 0 so that it stays fixed.
-    order.splice(order.indexOf(pair.a), 1); order.unshift(pair.a);
+    const localIds = localTo === null || !slam ? null : new Set(order.flatMap(k => [...chosen[k].keys()]));
+    const ids = [...points.keys()].filter(id => !localIds || localIds.has(id)), pointIndex = new Map(ids.map((id, i) => [id, i]));
+    // Keep the initial reference fixed whenever it is in the optimization window.
+    if (order.includes(pair.a)) { order.splice(order.indexOf(pair.a), 1); order.unshift(pair.a); }
     order.forEach((k, i) => camIndex.set(k, i));
     const observations = [];
     for (const k of order) for (const [id, o] of chosen[k]) if (pointIndex.has(id)) observations.push({ c: camIndex.get(k), p: pointIndex.get(id), x: o.x, y: o.y });
@@ -302,9 +351,9 @@ function reconstructImpl(frames, { width, height, focal = 0.66 * width, log = ()
     ids.forEach((id, i) => points.set(id, pts[i]));
     f = result.focal;
     return result.rms;
-  };
+  });
   // Re-pick, per frame and light, the candidate that best agrees with the current model.
-  const reselect = (observations = chosen) => {
+  const reselect = (observations = chosen) => measured(timings, "reselection", () => {
     let changed = 0;
     frames.forEach((frame, k) => {
       const camera = cameras.get(k);
@@ -317,7 +366,7 @@ function reconstructImpl(frames, { width, height, focal = 0.66 * width, log = ()
       }
     });
     return changed;
-  };
+  });
 
   // The rms is dominated by the few wrong candidates that remain; the median shows the typical accuracy.
   const errors = () => {
@@ -334,7 +383,7 @@ function reconstructImpl(frames, { width, height, focal = 0.66 * width, log = ()
   adjust(15, false, fraction => onProgress(0.18 + 0.02 * fraction));
   onProgress(0.2);
 
-  const register = k => {
+  const register = k => measured(timings, "registration", () => {
     const known = [...chosen[k]].filter(([id]) => points.has(id));
     if (known.length < 6) return false;
     const observations = known.map(([id, o]) => ({ point: points.get(id), x: o.x, y: o.y }));
@@ -355,7 +404,7 @@ function reconstructImpl(frames, { width, height, focal = 0.66 * width, log = ()
     if (inliers < Math.max(6, known.length * 0.6)) return false;
     cameras.set(k, camera);
     return true;
-  };
+  });
   const sweep = (indices, progress) => {
     let added = 0;
     for (const [i, k] of indices.entries()) {
@@ -363,7 +412,7 @@ function reconstructImpl(frames, { width, height, focal = 0.66 * width, log = ()
       if (register(k)) {
         added++;
         triangulateNew();
-        if (added % 10 === 0) adjust(6, false, fraction => progress?.((i + 0.5 + 0.5 * fraction) / indices.length));
+        if (added % 10 === 0) adjust(6, false, fraction => progress?.((i + 0.5 + 0.5 * fraction) / indices.length), k);
       }
       progress?.((i + 1) / indices.length);
     }
