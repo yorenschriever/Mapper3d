@@ -128,11 +128,29 @@ for (const scenario of cases) {
     const frames = framesFromTracks(scan.tracks, 4);
     const groupingMs = performance.now() - reconstructionStart;
     const slamTimings = compare ? {} : undefined;
+    const profileProgress = process.env.PROFILE_PROGRESS === "1";
+    const phaseTimings = {}, progressSamples = [];
+    let phase, phaseStart = performance.now();
+    let nextProgress = 0.1;
+    const onStage = profileProgress ? next => {
+      const now = performance.now();
+      if (phase) phaseTimings[phase] = (phaseTimings[phase] ?? 0) + now - phaseStart;
+      phase = next;
+      phaseStart = now;
+    } : undefined;
+    const onProgress = profileProgress ? fraction => {
+      while (nextProgress <= 0.9 && fraction >= nextProgress) {
+        progressSamples.push({ fraction: Math.round(nextProgress * 10) / 10,
+          elapsedMs: Math.round(performance.now() - reconstructionStart), phase });
+        nextProgress = Math.round((nextProgress + 0.1) * 10) / 10;
+      }
+    } : undefined;
     const posePool = nodePosePool();
     let model, sfmModel, sfmTimings, sfmMs, end;
     try {
-      model = await reconstructSlamParallel(frames, { width: video.width, height: video.height, timings: slamTimings }, posePool);
+      model = await reconstructSlamParallel(frames, { width: video.width, height: video.height, timings: slamTimings, onStage, onProgress }, posePool);
       end = performance.now();
+      if (phase) phaseTimings[phase] = (phaseTimings[phase] ?? 0) + end - phaseStart;
       if (compare) {
         sfmTimings = {};
         const start = performance.now();
@@ -170,6 +188,7 @@ for (const scenario of cases) {
       },
     };
     t.diagnostic(JSON.stringify(actual));
+    if (profileProgress) t.diagnostic(JSON.stringify({ progressProfile: scenario.name, phaseTimingsMs: phaseTimings, progressSamples }));
     if (compare) {
       const summarize = (candidate, timings, elapsed) => ({
         modelKind: candidate.kind ?? "3d",

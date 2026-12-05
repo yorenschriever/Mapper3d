@@ -12,7 +12,8 @@ const baselineSettings = {
         maxRetainedTracks: 4000,
         spotSeparation: 5,
         minSpotContrast: 40,
-        maxBundlePoints: 50
+        maxBundlePoints: 50,
+        retainedTracksPerLed: 10
 }
 
 export default [
@@ -24,18 +25,19 @@ export default [
         ...defaultConditions,
         results: {
             settings: baselineSettings,
+            estimatedCount: 50,
             count: 50,
             decodedLeds: 50,
             missingDecodedIds: [],
             reconstructedLeds: 50,
             modelKind: "3d",
-            medianErrorPx: 0.677,
+            medianErrorPx: 0.681,
             decodedTracklets: 73,
             retainedTracklets: 83,
             candidateTracklets: 84,
             totalTracklets: 1468,
-            registeredViews: 160,
-            timingsMs: { loading: 2891, tracking: 3087, preparing: 40, decoding: 897, reconstruction: 8498, total: 15413 }
+            registeredViews: 81,
+            timingsMs: { loading: 2897, tracking: 3056, preparing: 731, decoding: 865, reconstruction: 4793, total: 12342 }
         }
     },{
         name: "spiral indoor light",
@@ -46,18 +48,19 @@ export default [
         fps: 60,
         results: {
             settings: baselineSettings,
+            estimatedCount: 150,
             count: 150,
             decodedLeds: 150,
             missingDecodedIds: [],
             reconstructedLeds: 150,
             modelKind: "3d",
-            medianErrorPx: 1.365,
-            decodedTracklets: 1192,
+            medianErrorPx: 1.272,
+            decodedTracklets: 641,
             retainedTracklets: 4000,
             candidateTracklets: 17254,
             totalTracklets: 103487,
-            registeredViews: 598,
-            timingsMs: { loading: 15317, tracking: 28863, preparing: 918, decoding: 21067, reconstruction: 56387, total: 122553 }
+            registeredViews: 300,
+            timingsMs: { loading: 15440, tracking: 40538, preparing: 2699, decoding: 7746, reconstruction: 17726, total: 84149 }
         }
 },{
         name: "ledster indoor light",
@@ -69,18 +72,19 @@ export default [
         fps: 60,
         results: {
             settings: baselineSettings,
+            estimatedCount: 481,
             count: 481,
             decodedLeds: 470,
             missingDecodedIds: [271, 305, 306, 340, 375, 376, 410, 411, 445, 446, 480],
             reconstructedLeds: 470,
             modelKind: "3d",
-            medianErrorPx: 0.508,
-            decodedTracklets: 532,
+            medianErrorPx: 0.505,
+            decodedTracklets: 528,
             retainedTracklets: 650,
             candidateTracklets: 654,
             totalTracklets: 1024,
-            registeredViews: 341,
-            timingsMs: { loading: 8129, tracking: 18717, preparing: 562, decoding: 4918, reconstruction: 27441, total: 59768 }
+            registeredViews: 171,
+            timingsMs: { loading: 10437, tracking: 18598, preparing: 1445, decoding: 4660, reconstruction: 8431, total: 43571 }
         }
     },{
         name: "tree indoor light",
@@ -92,18 +96,19 @@ export default [
         fps: 60,
         results: {
             settings: baselineSettings,
+            estimatedCount: 550,
             count: 550,
-            decodedLeds: 549,
-            missingDecodedIds: [88],
-            reconstructedLeds: 546,
+            decodedLeds: 550,
+            missingDecodedIds: [],
+            reconstructedLeds: 547,
             modelKind: "3d",
-            medianErrorPx: 1.102,
-            decodedTracklets: 2709,
-            retainedTracklets: 4000,
+            medianErrorPx: 1.113,
+            decodedTracklets: 3045,
+            retainedTracklets: 5500,
             candidateTracklets: 22207,
             totalTracklets: 216237,
-            registeredViews: 1761,
-            timingsMs: { loading: 33321, tracking: 60349, preparing: 1177, decoding: 20237, reconstruction: 132491, total: 247575 }
+            registeredViews: 911,
+            timingsMs: { loading: 41948, tracking: 67872, preparing: 2111, decoding: 19093, reconstruction: 25705, total: 156730 }
         }
     }
 ]

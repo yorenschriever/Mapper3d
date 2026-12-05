@@ -221,6 +221,10 @@ test("solve worker reports monotonic progress until the model is ready", async (
   assert.equal(progress[0], 0);
   assert.equal(progress.at(-1), 1);
   assert.ok(progress.slice(0, -1).every((value, i) => value < 1 && (!i || value >= progress[i - 1])));
+  assert.ok(progress.slice(0, -1).every(value => Math.round(value * 100) < 100));
+  const remaining = messages.findIndex(message => message.status === "Registering remaining viewpoints");
+  assert.ok(remaining > 0);
+  assert.ok(messages[remaining - 1].progress <= 0.65);
 });
 
 test("debug tracklets include discarded tracks and match the production retention order", async () => {

@@ -802,8 +802,21 @@ no guarantee that local optimization preserves global consistency.
 If the keyframe attempt cannot initialize a 3D model and returns a flat
 projection, report a retry and run the full-frame SfM solver on the original
 frames. If that also fails to initialize, use its flat projection from the
-best original frame. Reserve the last 10% of progress for a possible retry;
-otherwise report completion after the keyframe solve.
+best original frame. Do not report the failed keyframe projection as complete:
+continue the retry from the progress already reported, scaling its work into
+the remaining range.
+
+The final solve's progress is an estimate, calibrated from the mean decoding
+and reconstruction durations of the four regression recordings: decoding gets
+37% and reconstruction 63%. Within reconstruction, allocate 12% to finding
+and initializing the starting pair, 23% to initial camera registration, 7%
+to refinement, 48% to registering remaining viewpoints, and 10% to
+finalization. The remaining-viewpoint allocation is deliberately generous:
+each additional registration round receives half of the unused portion, and
+unused progress is completed immediately when registration finishes early.
+Cap intermediate worker reports below the rounding threshold for 100%; only
+the completed model reports 100%. Different devices, live evidence and scene
+geometry can change the relative costs, so this is not an ETA.
 
 Run `COMPARE_RECONSTRUCTION=1 node --test test/regression.test.js` to measure
 the default keyframe mapper and full-frame SfM on the same decoded observations. Each

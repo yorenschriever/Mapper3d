@@ -213,7 +213,7 @@ export async function reconstructParallel(frames, options, pool) {
   }
   const started = timings && performance.now();
   onStage("Finding a starting viewpoint");
-  const search = startingPairSearch(frames, chosen, { width, height, focal, onProgress: fraction => onProgress(0.18 * fraction) });
+  const search = startingPairSearch(frames, chosen, { width, height, focal, onProgress: fraction => onProgress(0.1 * fraction) });
   let step = search.next();
   while (!step.done) {
     const jobs = step.value.map(pairs => {
@@ -239,14 +239,21 @@ export async function reconstructSlamParallel(frames, options, pool) {
   const extra = options.initialPair ? [options.initialPair.timeA, options.initialPair.timeB] : [];
   const keyframes = measured(options.timings, "keyframeSelection", () => selectSlamKeyframes(frames, extra));
   const onProgress = options.onProgress;
+  let keyframeProgress = 0;
   const result = await reconstructParallel(keyframes, {
-    ...options, slam: true, onProgress: onProgress && (fraction => onProgress(0.9 * fraction)),
+    ...options, slam: true, onProgress: onProgress && (fraction => {
+      if (fraction < 1) {
+        keyframeProgress = Math.max(keyframeProgress, fraction);
+        onProgress(keyframeProgress);
+      }
+    }),
   }, pool);
   if (result.kind === "projection") {
     options.log?.("keyframe initialization failed; retrying with all viewpoints");
     options.onStage?.("Retrying reconstruction with all viewpoints");
     return reconstructParallel(frames, {
-      ...options, slam: false, onProgress: onProgress && (fraction => onProgress(0.9 + 0.1 * fraction)),
+      ...options, slam: false,
+      onProgress: onProgress && (fraction => onProgress(keyframeProgress + (1 - keyframeProgress) * fraction)),
     }, pool);
   }
   onProgress?.(1);
@@ -261,7 +268,7 @@ function reconstructImpl(frames, { width, height, focal = 0.66 * width, log = ()
   const reused = reuseStartingPair(frames, chosen, initialPair, { width, height, focal });
   if (reused) log("using validated live starting pair");
   const { pair, relative, mostShared, mostDisparity } = reused ?? preparedPair ?? measured(timings, "initialization", () =>
-    startingPair(frames, chosen, { width, height, focal, random, onProgress: fraction => onProgress(0.18 * fraction) }));
+    startingPair(frames, chosen, { width, height, focal, random, onProgress: fraction => onProgress(0.1 * fraction) }));
   if (!pair) {
     const decoded = new Set(chosen.flatMap(c => [...c.keys()])).size;
     const reference = allChosen.reduce((best, frame) => frame.size > best.size ? frame : best, new Map());
@@ -279,7 +286,7 @@ function reconstructImpl(frames, { width, height, focal = 0.66 * width, log = ()
   }
   log(`initial pair frames ${pair.a},${pair.b}: ${pair.shared.length} shared, ${relative.ids.length} inliers, rms ${pair.rms.toFixed(2)}px`);
 
-  onProgress(0.18);
+  onProgress(0.1);
   const cameras = new Map();   // frame index -> {r, t}
   const points = new Map();    // light index -> [x, y, z]
   cameras.set(pair.a, { r: [0, 0, 0], t: [0, 0, 0] });
@@ -380,8 +387,8 @@ function reconstructImpl(frames, { width, height, focal = 0.66 * width, log = ()
 
   triangulateNew();
   log(`initial points: ${points.size}`);
-  adjust(15, false, fraction => onProgress(0.18 + 0.02 * fraction));
-  onProgress(0.2);
+  adjust(15, false, fraction => onProgress(0.1 + (0.12 - 0.1) * fraction));
+  onProgress(0.12);
 
   const register = k => measured(timings, "registration", () => {
     const known = [...chosen[k]].filter(([id]) => points.has(id));
@@ -425,36 +432,36 @@ function reconstructImpl(frames, { width, height, focal = 0.66 * width, log = ()
     const pending = frames.map((_, k) => k).filter(k => !cameras.has(k)).sort((a, b) => distance(a) - distance(b));
     const before = cameras.size;
     // Frames next to registered ones are tried first, and each success makes the next one easier.
-    const start = 1 - 0.15 ** round, span = 0.85 * 0.15 ** round;
-    const added = sweep(pending, fraction => onProgress(0.2 + 0.44 * (start + span * 0.9 * fraction ** 2)));
+    const start = 1 - 0.5 ** round, span = 0.5 ** (round + 1);
+    const added = sweep(pending, fraction => onProgress(0.12 + 0.23 * (start + span * 0.9 * fraction ** 2)));
     log(`round ${round}: +${added} cameras, ${cameras.size}/${frames.length}, ${points.size} points`);
     if (cameras.size === before) break;
-    adjust(8, false, fraction => onProgress(0.2 + 0.44 * (start + span * (0.9 + 0.1 * fraction))));
+    adjust(8, false, fraction => onProgress(0.12 + 0.23 * (start + span * (0.9 + 0.1 * fraction))));
   }
-  onProgress(0.64);
+  onProgress(0.35);
   onStage("Refining camera and light positions");
-  let rms = adjust(20, true, fraction => onProgress(0.64 + 0.12 * fraction));
+  let rms = adjust(20, true, fraction => onProgress(0.35 + 0.028 * fraction));
   for (let i = 0; i < 2; i++) {
     const changed = reselect();
-    rms = adjust(15, true, fraction => onProgress(0.76 + 0.085 * (i + fraction)));
+    rms = adjust(15, true, fraction => onProgress(0.378 + 0.021 * (i + fraction)));
     log(`reselect ${changed}, rms ${rms.toFixed(2)}px, focal ${f.toFixed(0)}`);
   }
-  onProgress(0.93);
+  onProgress(0.42);
   // Focal refinement can make previously rejected camera poses registerable.
   onStage("Registering remaining viewpoints");
   for (let round = 0; round < 8; round++) {
     const distance = k => Math.min(...[...cameras.keys()].map(c => Math.abs(c - k)));
     const pending = frames.map((_, k) => k).filter(k => !cameras.has(k)).sort((a, b) => distance(a) - distance(b));
-    const start = 1 - 0.15 ** round, span = 0.85 * 0.15 ** round;
-    const added = sweep(pending, fraction => onProgress(0.93 + 0.05 * (start + span * 0.7 * fraction)));
+    const start = 1 - 0.5 ** round, span = 0.5 ** (round + 1);
+    const added = sweep(pending, fraction => onProgress(0.42 + 0.48 * (start + span * 0.7 * fraction)));
     log(`refined focal round ${round}: +${added} cameras, ${cameras.size}/${frames.length}, ${points.size} points`);
     if (!added) break;
-    rms = adjust(15, true, fraction => onProgress(0.93 + 0.05 * (start + span * (0.7 + 0.15 * fraction))));
-    if (reselect()) rms = adjust(15, true, fraction => onProgress(0.93 + 0.05 * (start + span * (0.85 + 0.15 * fraction))));
+    rms = adjust(15, true, fraction => onProgress(0.42 + 0.48 * (start + span * (0.7 + 0.15 * fraction))));
+    if (reselect()) rms = adjust(15, true, fraction => onProgress(0.42 + 0.48 * (start + span * (0.85 + 0.15 * fraction))));
   }
-  onProgress(0.98);
+  onProgress(0.9);
   onStage("Finalizing the model");
-  triangulateNew(allChosen, fraction => onProgress(0.98 + 0.015 * fraction));
+  triangulateNew(allChosen, fraction => onProgress(0.9 + 0.085 * fraction));
   reselect(allChosen);
   const finalErrors = errors();
   onProgress(1);

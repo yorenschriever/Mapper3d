@@ -10,15 +10,11 @@ self.onmessage = async ({ data: { type, tracks, width, height, initialPair, evid
       self.postMessage({ estimatedCount: estimateTrackCount(tracks) });
       return;
     }
-    const times = new Set();
-    for (const track of tracks) for (const sample of track.samples) times.add(sample.time);
-    // Estimated solve costs from two 30 fps recordings (81 and 934 tracklets); devices vary.
-    const decodeCost = 0.4 + 0.0162 * tracks.length;
-    const reconstructCost = 10 + 0.013 * times.size / 4;
-    const decodeShare = decodeCost / (decodeCost + reconstructCost);
+    // Mean decode share of the four regression recordings; individual scans vary.
+    const decodeShare = 0.37;
     let pendingProgress = 0, lastReport = 0;
     const progress = (fraction, force = false) => {
-      pendingProgress = Math.max(pendingProgress, Math.min(0.995, fraction));
+      pendingProgress = Math.max(pendingProgress, Math.min(0.994, fraction));
       const now = performance.now();
       if (!force && now - lastReport < 100) return;
       lastReport = now;

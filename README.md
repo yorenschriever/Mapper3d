@@ -258,9 +258,15 @@ and four starting-pose workers, not browser video decoding, and are sensitive to
 Missing recordings are skipped. To measure
 new baselines, run with `RECORD_REGRESSION_RESULTS=1`; review the reported
 results and settings before updating the case baselines. The current baselines
-were measured with `MAX_RETAINED_TRACKS = 4000`.
+were measured with the keyframe mapper, `MAX_RETAINED_TRACKS = 4000` and
+`RETAINED_TRACKS_PER_LED = 10`; the per-LED allowance can raise the limit.
 These tests can take several minutes and do not verify decoded IDs against
 ground truth or absolute 3D accuracy.
+
+Use `PROFILE_PROGRESS=1 node --test test/regression.test.js` to report
+reconstruction phase durations and progress checkpoints. The viewer's
+progress estimates are calibrated from these recordings and allow extra room
+for remaining viewpoints; individual scans and devices can differ.
 
 To compare the default offline SLAM-style keyframe mapper with the full-frame
 SfM solver on the same decoded observations, run:

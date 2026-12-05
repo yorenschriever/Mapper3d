@@ -76,13 +76,23 @@ test("experimental keyframe reconstruction produces a 3D model and stage timings
       x: width / 2 + focal * (x - k * 0.04) / z, y: height / 2 + focal * y / z, margin: 10,
     }]])),
   }));
-  const pool = nodePosePool(2), timings = {};
+  const pool = nodePosePool(2), timings = {}, progress = [], stageStarts = new Map(), stageProgress = [];
+  let stage;
   try {
-    const model = await reconstructSlamParallel(frames, { width, height, timings }, pool);
+    const model = await reconstructSlamParallel(frames, {
+      width, height, timings,
+      onStage: next => { stage = next; stageStarts.set(next, progress.at(-1) ?? 0); },
+      onProgress: value => { progress.push(value); stageProgress.push({ stage, value }); },
+    }, pool);
     assert.notEqual(model.kind, "projection");
     assert.equal(model.points.size, points.length);
     assert.ok(model.cameras.length >= 6 && model.cameras.length < frames.length);
     assert.ok(model.medianError < 1, `median reprojection error: ${model.medianError}`);
+    assert.ok(stageStarts.get("Registering remaining viewpoints") <= 0.43);
+    assert.ok(stageStarts.get("Finalizing the model") <= 0.91);
+    assert.ok(stageProgress.filter(item => item.stage === "Registering remaining viewpoints").every(item => item.value <= 0.91));
+    assert.ok(progress.every((value, i) => !i || value >= progress[i - 1]));
+    assert.equal(progress.at(-1), 1);
     for (const stage of ["keyframeSelection", "preparation", "initialization", "registration", "mappingTriangulation", "finalTriangulation", "localBundleAdjustment", "bundleAdjustment"]) {
       assert.ok(Number.isFinite(timings[stage]) && timings[stage] >= 0, stage);
     }
@@ -121,14 +131,20 @@ test("full-frame retry recovers a starting pair missed by the keyframe search", 
       y: height / 2 + focal * y / z, margin: 10,
     }]])),
   }));
-  const pool = nodePosePool(2), stages = [], progress = [];
+  const pool = nodePosePool(2), stages = [], progress = [], stageStarts = new Map(), stageProgress = [];
+  let stage;
   try {
     const model = await reconstructSlamParallel(frames, {
-      width, height, onStage: stage => stages.push(stage), onProgress: value => progress.push(value),
+      width, height,
+      onStage: next => { stage = next; stages.push(next); stageStarts.set(next, progress.at(-1) ?? 0); },
+      onProgress: value => { progress.push(value); stageProgress.push({ stage, value }); },
     }, pool);
     assert.ok(stages.includes("Retrying reconstruction with all viewpoints"));
     assert.notEqual(model.kind, "projection");
     assert.equal(model.points.size, points.length);
+    assert.ok(stageStarts.get("Retrying reconstruction with all viewpoints") <= 0.1);
+    assert.ok(stageStarts.get("Registering remaining viewpoints") <= 0.5);
+    assert.ok(stageProgress.filter(item => item.stage === "Registering remaining viewpoints").every(item => item.value <= 0.92));
     assert.equal(progress.at(-1), 1);
     assert.ok(progress.every((value, i) => !i || value >= progress[i - 1]));
   } finally {
