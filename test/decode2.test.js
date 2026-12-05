@@ -2,7 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { frameColors, wordSymbols } from "../web/code.js";
 import { MAX_RETAINED_TRACKS, MAX_SPOTS_PER_FRAME, MIN_SPOT_CONTRAST, SPOT_SEPARATION, RETAINED_TRACKS_PER_LED } from "../web/config.js";
-import { consensusCount, decodeIndex, hardAgreement, indexScores, kmeans } from "../web/decode2.js";
+import { consensusCount, decodeIndex, decodeLikelihoods, hardAgreement, indexScores, kmeans, nullThreshold } from "../web/decode2.js";
 import { decodeBudgetedTracks, decodeTracks, estimateTrackCount, PIPELINE_VERSION, retainDecodeCandidates, scanMoving, trackFrames } from "../web/scan.js";
 import { SpotTracker } from "../web/track.js";
 import { debugTracklets, indexDebugFrames } from "../web/debug-analysis.js";
@@ -80,14 +80,39 @@ test("index decoding matches exhaustive scores and preserves ties", () => {
   const cases = [
     Array.from({ length: 28 }, () => new Array(5).fill(0)),
     ...Array.from({ length: 12 }, () => Array.from({ length: 28 }, () => Array.from({ length: 5 }, () => -100 * random()))),
+    ...Array.from({ length: 5 }, () => Array.from({ length: 28 }, () => Array.from({ length: 5 }, () => 10 * random() - 5))),
+    ...Array.from({ length: 5 }, (_, i) => evidence(i * 19, 1000).likelihoods),
+    ...Array.from({ length: 5 }, (_, i) => evidence(i * 19, 1000).likelihoods.map((slot, j) => j < 8 ? slot : [0, 0, 0, 0, 0])),
   ];
-  for (const likelihoods of cases) for (const limit of [2, 20, 2001, 10000]) {
+  for (const likelihoods of cases) for (const limit of [2, 20, 2001, 2048, 10000]) {
     const scores = indexScores(likelihoods, limit);
     const ranked = scores.map((score, value) => ({ score, value })).sort((a, b) => b.score - a.score);
     assert.deepEqual(decodeIndex(likelihoods, limit), {
       value: ranked[0].value, score: ranked[0].score, margin: ranked[0].score - ranked[1].score,
     });
   }
+});
+
+test("a confirmed count restricts subsequent scoring and recalculates its confidence threshold", () => {
+  const likelihoods = Array.from({ length: 8 }, (_, index) => evidence(index, 20).likelihoods);
+  const threshold = nullThreshold(likelihoods, { limit: 20 });
+  const decoded = decodeLikelihoods(likelihoods, { knownCount: 20 });
+  assert.equal(decoded.count, 20);
+  assert.deepEqual(decoded.results, likelihoods.map(l => {
+    const { value, margin } = decodeIndex(l, 20);
+    return { index: value, margin, accepted: margin > threshold };
+  }));
+});
+
+test("a conflicting or unconfirmed count falls back to unrestricted scoring", () => {
+  const likelihoods = Array.from({ length: 8 }, (_, index) => evidence(index, 20).likelihoods);
+  const unrestricted = decodeLikelihoods(likelihoods);
+  const progress = [];
+  assert.deepEqual(decodeLikelihoods(likelihoods, { knownCount: 3, onProgress: value => progress.push(value) }), unrestricted);
+  assert.ok(progress.every((value, i) => value >= 0 && value <= 1 && (!i || value >= progress[i - 1])));
+  assert.equal(progress.at(-1), 1);
+  const unknown = likelihoods.map(l => l.map((slot, i) => i >= 20 ? [0, 0, 0, 0, 0] : slot));
+  assert.deepEqual(decodeLikelihoods(unknown, { knownCount: 20 }), decodeLikelihoods(unknown));
 });
 
 test("count consensus gives each LED one vote despite overconfident duplicate tracks", () => {

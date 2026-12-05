@@ -329,6 +329,18 @@ likelihood over valid candidate words, not hard correction of the nearest
 color sequence. Count candidates `1..10000` are scored analogously using
 the last four symbols; likelihoods may be summed across tracks.
 
+The scorer can avoid finishing some candidates without changing this
+maximum-likelihood result. When every possible score for each of the last
+four symbols is nonpositive, the sum after six symbols is an upper bound on
+the final score. If that partial score is strictly below the current
+second-best score, skip the last four symbols: the candidate cannot change
+either winner or runner-up. Do not skip on equality, because ties matter.
+The scorer uses this bound only for candidate ranges of at least 2,048; it
+samples the first 512 candidates and continues pruning only if at least 60%
+were skipped. Otherwise it finishes by ordinary exhaustive scoring, because
+branch overhead can outweigh saved work. Positive tail scores also force
+ordinary scoring. Shuffled-slot decodes use the same exact procedure.
+
 ### 6.3 Empirical acceptance threshold and iterative calibration
 
 A high score alone can arise from random clutter. For each track, shuffle the
@@ -357,6 +369,17 @@ likelihoods, null threshold, IDs and consensus. Stop when accepted-ID
 assignments stop changing or after **5 refits** (initial pass plus up to five
 additional passes). This self-training leverages the code for calibration,
 but an incorrect accepted ID can contaminate the learned model.
+
+The initial round searches all 10,000 IDs. When that round or a later round
+establishes a count from consensus, the next refit round first searches only
+IDs `0..count-1` for counts 2 through 9,999. It also recomputes the shuffled
+null distribution under that same restricted range; the threshold and
+accepted IDs can therefore differ from an unrestricted round. Recheck count
+consensus on those results. If the count is missing or disagrees, discard the
+restricted results and repeat that round over all 10,000 IDs. Count 1 is not
+used as a restricted search limit because a single candidate has no
+runner-up; count 10,000 gives no reduction. A provisional live or probe count
+alone does not trigger this optimization.
 
 ### 6.4 Recover weak or missing IDs using the count
 

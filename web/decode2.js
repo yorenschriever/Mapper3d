@@ -298,16 +298,44 @@ function symbolScores(likelihoods, firstSlot, symbols) {
 
 /** Maximum-likelihood index for one light and the margin to the runner-up. */
 export function decodeIndex(likelihoods, limit = 10000) {
-  const [a, b, c, d, e, f, g, h, i, j] = symbolScores(likelihoods, 0, INDEX_SYMBOLS);
-  let best = -Infinity, second = -Infinity, bestValue = -1;
-  for (let value = 0, pos = 0; value < limit; value++) {
+  const scores = symbolScores(likelihoods, 0, INDEX_SYMBOLS);
+  const [a, b, c, d, e, f, g, h, i, j] = scores;
+  const nonPositiveTail = scores.slice(6).every(row => row.every(score => score <= 0));
+  let best = -Infinity, second = -Infinity, bestValue = -1, value = 0, pos = 0;
+  let pruned = 0;
+  // Pruning only pays for itself when enough candidates fail the bound.
+  const sample = nonPositiveTail && limit >= 2048 ? 512 : 0;
+  for (; value < sample; value++) {
     let s = 0;
     s += a[INDEX_TABLE[pos++]]; s += b[INDEX_TABLE[pos++]];
     s += c[INDEX_TABLE[pos++]]; s += d[INDEX_TABLE[pos++]];
     s += e[INDEX_TABLE[pos++]]; s += f[INDEX_TABLE[pos++]];
+    if (s < second) { pos += 4; pruned++; continue; }
     s += g[INDEX_TABLE[pos++]]; s += h[INDEX_TABLE[pos++]];
     s += i[INDEX_TABLE[pos++]]; s += j[INDEX_TABLE[pos++]];
     if (s > best) { second = best; best = s; bestValue = value; } else if (s > second) second = s;
+  }
+  if (pruned >= sample * 0.6 && sample) {
+    for (; value < limit; value++) {
+      let s = 0;
+      s += a[INDEX_TABLE[pos++]]; s += b[INDEX_TABLE[pos++]];
+      s += c[INDEX_TABLE[pos++]]; s += d[INDEX_TABLE[pos++]];
+      s += e[INDEX_TABLE[pos++]]; s += f[INDEX_TABLE[pos++]];
+      if (s < second) { pos += 4; continue; }
+      s += g[INDEX_TABLE[pos++]]; s += h[INDEX_TABLE[pos++]];
+      s += i[INDEX_TABLE[pos++]]; s += j[INDEX_TABLE[pos++]];
+      if (s > best) { second = best; best = s; bestValue = value; } else if (s > second) second = s;
+    }
+  } else {
+    for (; value < limit; value++) {
+      let s = 0;
+      s += a[INDEX_TABLE[pos++]]; s += b[INDEX_TABLE[pos++]];
+      s += c[INDEX_TABLE[pos++]]; s += d[INDEX_TABLE[pos++]];
+      s += e[INDEX_TABLE[pos++]]; s += f[INDEX_TABLE[pos++]];
+      s += g[INDEX_TABLE[pos++]]; s += h[INDEX_TABLE[pos++]];
+      s += i[INDEX_TABLE[pos++]]; s += j[INDEX_TABLE[pos++]];
+      if (s > best) { second = best; best = s; bestValue = value; } else if (s > second) second = s;
+    }
   }
   return { value: bestValue, margin: best - second, score: best };
 }
@@ -399,6 +427,28 @@ export function nullThreshold(allLikelihoods, { quantile = 0.999, ...options } =
   return marginQuantile(shuffledMargins(allLikelihoods, options), quantile);
 }
 
+/** Decode one calibration round, rechecking a previously confirmed count before using it. */
+export function decodeLikelihoods(likelihoods, { knownCount = null, onProgress } = {}) {
+  const restricted = Number.isInteger(knownCount) && knownCount >= 2 && knownCount < 10000;
+  const run = (limit, start, span) => {
+    const threshold = nullThreshold(likelihoods, {
+      limit, onProgress: fraction => onProgress?.(start + span * 0.8 * fraction),
+    });
+    const results = likelihoods.map((l, i) => {
+      const { value, margin } = decodeIndex(l, limit);
+      onProgress?.(start + span * (0.8 + 0.2 * (i + 1) / likelihoods.length));
+      return { index: value, margin, accepted: margin > threshold };
+    });
+    const count = consensusCount(likelihoods, results).count;
+    if (count !== null) results.forEach(r => { r.accepted = r.accepted && r.index < count; });
+    return { count, results };
+  };
+  let decoded = run(restricted ? knownCount : 10000, 0, restricted ? 0.5 : 1);
+  if (restricted && decoded.count !== knownCount) decoded = run(10000, 0.5, 0.5);
+  onProgress?.(1);
+  return decoded;
+}
+
 /**
  * Decodes every light of a stationary recording.
  * lights: array of sample lists [{time, features}] (time in ms).
@@ -421,14 +471,9 @@ export function decodeStationaryLights(lights, { temperature = 3, rounds = 5, ca
     const likelihoods = folds.map(f => slotLikelihoods(f, calibration.rotation, classifier, temperature));
     const start = 0.6 + 0.35 * (1 - 0.5 ** round);
     const span = 0.35 * 0.5 ** (round + 1);
-    const threshold = nullThreshold(likelihoods, { onProgress: fraction => onProgress?.(start + span * 0.8 * fraction) });
-    results = likelihoods.map((l, i) => {
-      const { value, margin } = decodeIndex(l);
-      onProgress?.(start + span * (0.8 + 0.2 * (i + 1) / likelihoods.length));
-      return { index: value, margin, accepted: margin > threshold };
-    });
-    count = consensusCount(likelihoods, results).count;
-    if (count !== null) results.forEach(r => { r.accepted = r.accepted && r.index < count; });
+    ({ count, results } = decodeLikelihoods(likelihoods, {
+      knownCount: count, onProgress: fraction => onProgress?.(start + span * fraction),
+    }));
     // Stop once refitting no longer changes which lights decode to what.
     const signature = results.map(r => (r.accepted ? r.index : -1)).join(",");
     if (round === rounds || signature === previous) break;
