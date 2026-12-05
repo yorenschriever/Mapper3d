@@ -4,7 +4,7 @@
 
 Hyperion hyp;
 
-std::vector<int> distribution = {150,150,150,100};
+std::vector<int> distribution = {150,150,150,100,   150,150,150,100};
 
 int main()
 {

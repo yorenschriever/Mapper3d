@@ -1,10 +1,6 @@
-import { initialPose } from "./sfm.js";
+import { solvePose } from "./pose-solve.js";
 
-export function solvePose({ index, pairs, focal, cx, cy, draws }) {
-  let at = 0;
-  const pose = initialPose(pairs, focal, cx, cy, { iterations: 150, random: () => draws[at++] });
-  return { index, pose };
-}
+export { solvePose };
 
 if (typeof self !== "undefined") {
   self.onmessage = ({ data }) => {

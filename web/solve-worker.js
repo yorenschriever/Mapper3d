@@ -1,6 +1,7 @@
 import { decodeBudgetedTracks, estimateTrackCount } from "./scan.js";
 import { framesFromTracks, modelToJson, reconstructSlamParallel } from "./reconstruct.js";
 import { PosePool } from "./pose-pool.js";
+import { solvePose } from "./pose-solve.js";
 
 // Web Worker: decodes tracklets and reconstructs the lights, off the UI thread.
 self.onmessage = async ({ data: { type, tracks, width, height, initialPair, evidence = [], count } }) => {
@@ -27,7 +28,8 @@ self.onmessage = async ({ data: { type, tracks, width, height, initialPair, evid
     self.postMessage({ stage: `reconstructing from ${scan.tracks.length} decoded tracks` });
     if (!scan.tracks.length) throw new Error("No lights could be decoded. Film the whole string for longer, in a darker room.");
     progress(decodeShare, true);
-    pool = new PosePool(() => {
+    tracks = null;
+    const workerPool = new PosePool(() => {
       const worker = new Worker(new URL("./pose-worker.js", import.meta.url), { type: "module" });
       return {
         post: message => worker.postMessage(message),
@@ -39,6 +41,21 @@ self.onmessage = async ({ data: { type, tracks, width, height, initialPair, evid
         terminate: () => worker.terminate(),
       };
     }, Math.max(1, Math.min(navigator.hardwareConcurrency || 4, 4)));
+    // Browsers kill workers silently under memory pressure; keep going on this thread instead of failing the scan.
+    let inline = false;
+    pool = {
+      map: async jobs => {
+        if (!inline) {
+          try { return await workerPool.map(jobs); } catch (error) {
+            self.postMessage({ stage: `pose workers failed (${error.message}); solving starting poses on the solve worker` });
+            inline = true;
+            workerPool.terminate();
+          }
+        }
+        return jobs.map((job, index) => solvePose({ index, ...job }).pose);
+      },
+      terminate: () => workerPool.terminate(),
+    };
     const model = await reconstructSlamParallel(framesFromTracks(scan.tracks, 4, initialPair ? [initialPair.timeA, initialPair.timeB] : []), {
       width, height, initialPair,
       log: message => self.postMessage({ log: message }),
