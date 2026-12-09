@@ -6,6 +6,9 @@ its scale is arbitrary, and absolute accuracy has not been verified.
 
 For a step-by-step maker's guide, see the [user manual](docs/manual/README.md).
 
+For a code-oriented map of the scan pipeline, see the
+[architecture overview](docs/architecture.md).
+
 For a detailed description of the algorithm, see [algorithm](algorithm.md).
 
 ## Firmware
