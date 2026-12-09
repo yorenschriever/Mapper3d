@@ -110,5 +110,29 @@ export default [
             registeredViews: 911,
             timingsMs: { loading: 41948, tracking: 67872, preparing: 2111, decoding: 19093, reconstruction: 25705, total: 156730 }
         }
+    },{
+        name: "tree 1100 leds",
+        filename: "regression/tree-1100.mp4",
+        leds: 1100,
+        lux: 100,
+        ...defaultConditions,
+        exposure: 1000/500, //ms
+        fps: 60,
+        results: {
+            settings: { ...baselineSettings, maxRetainedTracks: 10000 },
+            estimatedCount: 1100,
+            count: 1100,
+            decodedLeds: 1097,
+            missingDecodedIds: [74, 342, 568],
+            reconstructedLeds: 1085,
+            modelKind: "3d",
+            medianErrorPx: 1.557,
+            decodedTracklets: 5015,
+            retainedTracklets: 11000,
+            candidateTracklets: 11494,
+            totalTracklets: 188117,
+            registeredViews: 459,
+            timingsMs: { loading: 28115, tracking: 56986, preparing: 2252, decoding: 33030, reconstruction: 20083, total: 140466 }
+        }
     }
 ]
