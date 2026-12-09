@@ -22,8 +22,8 @@ export function ModelScreen({ model: raw, onBack }) {
     { label: "Camera path", ...toggle("cameras") },
     "-",
     { label: "Export JSON", icon: html`<${DownloadIcon} />`, onSelect: () => download("mapper3d-model.json", JSON.stringify(raw), "application/json") },
-    { label: "Export Hyperion", icon: html`<${DownloadIcon} />`, onSelect: () => download("mapper3d.hpp", toHyperion(raw), "text/plain") },
-    { label: "Export Pixelblaze Map", icon: html`<${DownloadIcon} />`, onSelect: () => download("pixelblaze-map.json", toPixelblaze(raw), "application/json") },
+    { label: "Export Hyperion", icon: html`<${DownloadIcon} />`, onSelect: () => download("mapper3d.hpp", toHyperion(raw, view.current.getOrientation()), "text/plain") },
+    { label: "Export Pixelblaze Map", icon: html`<${DownloadIcon} />`, onSelect: () => download("pixelblaze-map.json", toPixelblaze(raw, view.current.getOrientation()), "application/json") },
   ];
   return html`
     <div class="screen model">

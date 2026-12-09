@@ -175,8 +175,9 @@ points. Check the reconstructed count before relying on a complete-looking
 export.
 
 Spatial exports are centered and leveled, with the farthest reconstructed
-light at distance 1; they are not in meters. Rotating the model on screen
-does not rotate the exported coordinates. For another export format, contact
+light at distance 1; they are not in meters. Their orientation matches the
+model's current rotation on screen when you export; panning and zooming do not
+change the coordinates. For another export format, contact
 [yoren@ocelot.nl](mailto:yoren@ocelot.nl).
 
 ## Troubleshooting

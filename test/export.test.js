@@ -1,6 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { ledPositions, toHyperion, toPixelblaze } from "../web/ui/export.js";
+import { orient3d } from "../web/view-math.js";
 
 const closePosition = (actual, expected) => {
   assert.ok(actual.every((value, axis) => Math.abs(value - expected[axis]) < 1e-12));
@@ -26,43 +27,47 @@ test("fills missing LED positions by interpolating gaps and extrapolating the en
 });
 
 test("exports Hyperion PixelMap initializers without NaN placeholders", () => {
-  const hyperion = toHyperion({
+  const raw = {
     count: 3,
     cameras: [],
     points: [{ index: 0, x: 0, y: 0, z: 0 }, { index: 2, x: 1, y: 2, z: 3 }],
-  });
+  };
+  const orientation = { yaw: 0.8, pitch: 0.4 };
+  const hyperion = toHyperion(raw, orientation);
+  const expected = orient3d(ledPositions(raw)[0], orientation);
 
   assert.match(hyperion, /^PixelMap3d mapper3d = \{\n/);
-  assert.match(hyperion, /\{\.x = .*\.y = .*\.z = .*\},/);
+  assert.ok(hyperion.includes(`{.x = ${expected[0]}, .y = ${expected[1]}, .z = ${expected[2]}},`));
   assert.equal((hyperion.match(/\.x = /g) ?? []).length, 3);
   assert.doesNotMatch(hyperion, /NaN|NAN/);
   assert.match(hyperion, /\n\};\n$/);
 });
 
 test("exports flat Hyperion projections as 2D PixelMaps", () => {
-  const hyperion = toHyperion({
+  const raw = {
     kind: "projection",
     count: 2,
     cameras: [],
     points: [{ index: 0, x: 1, y: 2, z: 0 }, { index: 1, x: 3, y: 4, z: 0 }],
-  });
+  };
+  const orientation = { yaw: 0.8, pitch: 0.4 };
+  const hyperion = toHyperion(raw, orientation);
+  const [x, , y] = orient3d(ledPositions(raw)[0], orientation);
 
   assert.match(hyperion, /^PixelMap mapper3d = \{\n/);
-  assert.match(hyperion, /\{\.x = .*\.y = .*},/);
+  assert.ok(hyperion.includes(`{.x = ${x}, .y = ${y}},`));
   assert.doesNotMatch(hyperion, /\.z = /);
 });
 
 test("exports Pixelblaze coordinate arrays in LED index order", () => {
-  const map = JSON.parse(toPixelblaze({
+  const raw = {
     count: 3,
     cameras: [],
     points: [{ index: 0, x: 0, y: 0, z: 0 }, { index: 2, x: 1, y: 2, z: 3 }],
-  }));
-  const positions = ledPositions({
-    count: 3,
-    cameras: [],
-    points: [{ index: 0, x: 0, y: 0, z: 0 }, { index: 2, x: 1, y: 2, z: 3 }],
-  });
+  };
+  const orientation = { yaw: 0.8, pitch: 0.4 };
+  const map = JSON.parse(toPixelblaze(raw, orientation));
+  const positions = ledPositions(raw).map(position => orient3d(position, orientation));
 
   assert.equal(map.length, 3);
   assert.ok(map.every(position => position.length === 3 && position.every(Number.isFinite)));

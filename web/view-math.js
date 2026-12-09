@@ -26,10 +26,16 @@ export function alignModel(lights, centers) {
   return { lights: aligned, centers: centers.map(to), radius: Math.max(1e-9, ...aligned.map(p => Math.hypot(...p))) };
 }
 
-/** Orbit projection: x right, y forward, z up in model space; returns screen position, depth and size factor. */
-export function project3d(p, { yaw, pitch, scale, cx, cy }) {
+/** Rotates model coordinates into the viewer's current orbit orientation. */
+export function orient3d(p, { yaw, pitch }) {
   const cosY = Math.cos(yaw), sinY = Math.sin(yaw), cosP = Math.cos(pitch), sinP = Math.sin(pitch);
   const x = p[0] * cosY - p[1] * sinY, y = p[0] * sinY + p[1] * cosY, z = p[2];
   const depth = y * cosP - z * sinP, up = z * cosP + y * sinP;
+  return [x, depth, up];
+}
+
+/** Orbit projection: x right, y forward, z up in model space; returns screen position, depth and size factor. */
+export function project3d(p, { yaw, pitch, scale, cx, cy }) {
+  const [x, depth, up] = orient3d(p, { yaw, pitch });
   return { x: cx + x * scale, y: cy - up * scale, depth, perspective: 1 };
 }

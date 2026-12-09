@@ -11,7 +11,7 @@ const color = (index, count) => `hsl(${(index / Math.max(1, count)) * 300} 90% 5
 
 /**
  * Draws a prepared model on a canvas and handles orbit (drag), pan (shift-drag or two fingers),
- * zoom (wheel or pinch) and tapping a light. Returns {setModel, setOptions, destroy}.
+ * zoom (wheel or pinch) and tapping a light. Returns {setModel, setOptions, getOrientation, destroy}.
  */
 export function createModelView(canvas) {
   const ctx = canvas.getContext("2d");
@@ -142,6 +142,7 @@ export function createModelView(canvas) {
       yaw = 0.6; pitch = 0.5; zoom = 1; pan = { x: 0, y: 0 }; selected = null; draw();
     },
     setOptions(next) { options = next; draw(); },
+    getOrientation() { return { yaw, pitch }; },
     destroy() {
       observer.disconnect();
       canvas.removeEventListener("pointerdown", onDown); canvas.removeEventListener("pointermove", onMove);

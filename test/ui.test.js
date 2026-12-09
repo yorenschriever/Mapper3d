@@ -390,10 +390,12 @@ test("the initial model view centers and fits all lights independently of the fi
     setTransform() {}, clearRect() { points = []; }, beginPath() {}, moveTo() {}, lineTo() {}, stroke() {},
     arc(x, y) { points.push({ x, y }); }, fill() {}, fillText() {},
   };
+  const handlers = {};
   const canvas = {
     getContext: () => ctx,
-    getBoundingClientRect: () => ({ width, height }),
-    addEventListener() {}, removeEventListener() {},
+    getBoundingClientRect: () => ({ width, height, left: 0, top: 0 }),
+    addEventListener(type, handler) { handlers[type] = handler; }, removeEventListener() {},
+    setPointerCapture() {}, classList: { add() {}, remove() {} },
   };
   const raw = {
     count: 4, cameras: [{ r: [0, 0, 0], t: [0, 0, -20] }],
@@ -404,6 +406,11 @@ test("the initial model view centers and fits all lights independently of the fi
   };
   const view = createModelView(canvas);
   view.setModel(prepareModel(raw));
+  assert.deepEqual(view.getOrientation(), { yaw: 0.6, pitch: 0.5 });
+  handlers.pointerdown({ pointerId: 1, clientX: 10, clientY: 20, shiftKey: false });
+  handlers.pointermove({ pointerId: 1, clientX: 50, clientY: 40 });
+  assert.deepEqual(view.getOrientation(), { yaw: 1, pitch: 0.7 });
+  handlers.pointerup({ pointerId: 1, clientX: 50, clientY: 40, type: "pointerup" });
   for (const size of [[300, 200], [200, 400]]) {
     [width, height] = size;
     resize();
