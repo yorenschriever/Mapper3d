@@ -161,7 +161,9 @@ Open the model's three-dot menu:
   LED index order. This is also a convenient format to adapt for your own
   software. See the [Pixelblaze mapping documentation](https://github.com/simap/pixelblaze/blob/master/README.mapper.md)
   for using a map in Pixelblaze.
-- **Export Hyperion** downloads a C++ `PixelMap` initializer for Hyperion.
+- **Export Hyperion** downloads `mapper3d.hpp` with a C++ `PixelMap3d`
+  initializer when positions were reconstructed in 3D, or a 2D `PixelMap`
+  initializer with only `x` and `y` when only a flat projection was recovered.
 - **Export JSON** downloads the full model data, including the reconstructed
   points and camera information, rather than a filled-in coordinate list.
 

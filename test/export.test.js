@@ -32,11 +32,24 @@ test("exports Hyperion PixelMap initializers without NaN placeholders", () => {
     points: [{ index: 0, x: 0, y: 0, z: 0 }, { index: 2, x: 1, y: 2, z: 3 }],
   });
 
-  assert.match(hyperion, /^PixelMap ledsterMap = \{\n/);
+  assert.match(hyperion, /^PixelMap3d mapper3d = \{\n/);
   assert.match(hyperion, /\{\.x = .*\.y = .*\.z = .*\},/);
   assert.equal((hyperion.match(/\.x = /g) ?? []).length, 3);
   assert.doesNotMatch(hyperion, /NaN|NAN/);
   assert.match(hyperion, /\n\};\n$/);
+});
+
+test("exports flat Hyperion projections as 2D PixelMaps", () => {
+  const hyperion = toHyperion({
+    kind: "projection",
+    count: 2,
+    cameras: [],
+    points: [{ index: 0, x: 1, y: 2, z: 0 }, { index: 1, x: 3, y: 4, z: 0 }],
+  });
+
+  assert.match(hyperion, /^PixelMap mapper3d = \{\n/);
+  assert.match(hyperion, /\{\.x = .*\.y = .*},/);
+  assert.doesNotMatch(hyperion, /\.z = /);
 });
 
 test("exports Pixelblaze coordinate arrays in LED index order", () => {

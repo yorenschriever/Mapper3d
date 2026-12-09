@@ -140,9 +140,10 @@ test("uses a labeled single-view projection when rotation cannot establish depth
   assert.equal(json.medianError, null);
   assert.equal(json.decodedCount, 20);
   const hyperion = toHyperion(json);
-  assert.match(hyperion, /^PixelMap ledsterMap = \{/);
+  assert.match(hyperion, /^PixelMap mapper3d = \{/);
   assert.doesNotMatch(hyperion, /NaN|NAN/);
   assert.equal((hyperion.match(/\.x = /g) ?? []).length, 21);
+  assert.doesNotMatch(hyperion, /\.z = /);
 });
 
 test("does not produce a projection when no lights were decoded", () => {

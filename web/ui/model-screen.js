@@ -22,7 +22,7 @@ export function ModelScreen({ model: raw, onBack }) {
     { label: "Camera path", ...toggle("cameras") },
     "-",
     { label: "Export JSON", icon: html`<${DownloadIcon} />`, onSelect: () => download("mapper3d-model.json", JSON.stringify(raw), "application/json") },
-    { label: "Export Hyperion", icon: html`<${DownloadIcon} />`, onSelect: () => download("ledsterMap.hpp", toHyperion(raw), "text/plain") },
+    { label: "Export Hyperion", icon: html`<${DownloadIcon} />`, onSelect: () => download("mapper3d.hpp", toHyperion(raw), "text/plain") },
     { label: "Export Pixelblaze Map", icon: html`<${DownloadIcon} />`, onSelect: () => download("pixelblaze-map.json", toPixelblaze(raw), "application/json") },
   ];
   return html`

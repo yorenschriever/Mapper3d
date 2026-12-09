@@ -121,11 +121,11 @@ rm ~/Library/LaunchAgents/com.mapper3d.server.plist
    two sample recordings; it can vary with the device and scene.
 3. **Model:** drag to rotate, pinch or wheel to zoom, shift-drag or use two
    fingers to pan, and tap a light to identify it. The menu toggles the string,
-   indices and camera path and exports JSON, a Hyperion `PixelMap`, or a
-   Pixelblaze coordinate array. Missing positions in the spatial exports are
-   interpolated by LED index. The model is centered, z up and scaled so the
-   farthest light is at distance 1; the string is leveled by its least-spread
-   direction.
+   indices and camera path and exports JSON, a Hyperion `PixelMap3d` (or 2D
+   `PixelMap` for a flat projection), or a Pixelblaze coordinate array. Missing
+   positions in the spatial exports are interpolated by LED index. The model
+   is centered, z up and scaled so the farthest light is at distance 1; the
+   string is leveled by its least-spread direction.
 
 `viewer.html?model=<url>` opens a finished model directly. Scan errors show an
 explanation and expandable technical details.

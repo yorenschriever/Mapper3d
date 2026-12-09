@@ -31,17 +31,19 @@ export function ledPositions(raw) {
   return positions;
 }
 
-/** A Hyperion PixelMap initializer with one interpolated position per LED index. */
+/** A Hyperion PixelMap or PixelMap3d initializer with one position per LED index. */
 export function toHyperion(raw) {
   const positions = ledPositions(raw);
+  const isProjection = raw.kind === "projection";
   const number = value => {
     const formatted = String(value);
     return Number.isInteger(value) ? `${formatted}.0` : formatted;
   };
-  const rows = positions.map(([x, y, z]) =>
-    `    {.x = ${number(x)}, .y = ${number(y)}, .z = ${number(z)}},`);
+  const rows = positions.map(([x, y, z]) => isProjection
+    ? `    {.x = ${number(x)}, .y = ${number(y)}},`
+    : `    {.x = ${number(x)}, .y = ${number(y)}, .z = ${number(z)}},`);
   return [
-    "PixelMap ledsterMap = {",
+    `${isProjection ? "PixelMap" : "PixelMap3d"} mapper3d = {`,
     ...rows,
     "};",
     "",
