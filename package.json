@@ -5,6 +5,7 @@
   "scripts": {
     "serve": "node scripts/serve.js",
     "setup-autostart": "zsh scripts/setup-autostart.sh",
+    "publish": "zsh scripts/publish.sh",
     "test": "node --test"
   },
   "dependencies": {
