@@ -65,4 +65,5 @@ exceeds the symbol period, the firmware reports an error and stops; large
 counts and hardware timing are experimental.
 
 Return to [capturing your project](README.md#2-capture-the-project). After
-mapping, flash your usual controller firmware again if needed.
+mapping, see the [export guide](README.md#4-export-your-coordinates), including
+xLights export. Flash your usual controller firmware again if needed.

@@ -9,8 +9,9 @@ import { nodePosePool } from "../scripts/pose-pool.js";
 import { PERIOD_MS } from "../web/code.js";
 import { MAX_BUNDLE_POINTS, MAX_RETAINED_TRACKS, MAX_SPOTS_PER_FRAME, MIN_SPOT_CONTRAST, SPOT_SEPARATION, RETAINED_TRACKS_PER_LED } from "../web/config.js";
 import { decodeBudgetedTracks, estimateTrackCount, retainDecodeCandidates, trackFrames } from "../web/scan.js";
-import { framesFromTracks, reconstructParallel, reconstructSlamParallel } from "../web/reconstruct.js";
+import { framesFromTracks, modelToJson, reconstructParallel, reconstructSlamParallel } from "../web/reconstruct.js";
 import { reprojection } from "../web/sfm.js";
+import { toXmodel } from "../web/ui/export.js";
 import cases from "./regression-tests.js";
 
 function probeVideo(file) {
@@ -188,6 +189,19 @@ for (const scenario of cases) {
       },
     };
     t.diagnostic(JSON.stringify(actual));
+    if (process.env.CHECK_XMODEL === "1") {
+      const result = toXmodel(modelToJson(model, { count: scan.count, width: video.width, height: video.height }));
+      t.diagnostic(JSON.stringify({ xmodel: scenario.name, dimensions: result.dimensions, cells: result.cells,
+        adjusted: result.adjusted, maxErrorPercent: result.spacing ? 100 * result.maxError / result.spacing : null,
+        meetsTarget: result.meetsTarget }));
+      assert.ok(result.cells <= 1_000_000);
+      const entries = result.xml.match(/CustomModelCompressed="([^"]+)"/)[1].split(";")
+        .map(entry => entry.split(",").map(Number));
+      assert.equal(entries.length, scan.count);
+      assert.equal(new Set(entries.map(([, row, col, layer]) => `${row},${col},${layer}`)).size, scan.count);
+      assert.ok(entries.every(([node, row, col, layer], index) => node === index + 1 &&
+        row < result.dimensions[1] && col < result.dimensions[0] && layer < result.dimensions[2]));
+    }
     if (profileProgress) t.diagnostic(JSON.stringify({ progressProfile: scenario.name, phaseTimingsMs: phaseTimings, progressSamples }));
     if (compare) {
       const summarize = (candidate, timings, elapsed) => ({

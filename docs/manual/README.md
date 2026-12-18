@@ -164,15 +164,35 @@ Open the model's three-dot menu:
 - **Export Hyperion** downloads `mapper3d.hpp` with a C++ `PixelMap3d`
   initializer when positions were reconstructed in 3D, or a 2D `PixelMap`
   initializer with only `x` and `y` when only a flat projection was recovered.
+- **Export xLights Model** downloads a compressed custom `.xmodel` for
+  xLights 2024.13 or newer. In xLights, create a custom model and import the
+  file. Choose low, medium or high resolution in the export panel; Mapper3D
+  recommends the smallest option meeting its adjustment target, or the option
+  with the smallest maximum adjustment if none meets it. The table shows grid
+  dimensions, cell count, the largest position adjustment as a percentage of
+  typical nearest-neighbor spacing, and how many colliding LEDs were moved to
+  another cell. More cells generally mean less grid distortion but more xLights
+  memory use and rendering work. Choose an option and download, or cancel to
+  keep inspecting. **Export as 2D model** discards depth after applying the
+  preview's rotation, producing an orthographic view with one xLights layer.
+  It is enabled and locked for an approximate flat projection.
+  The grid is limited to 1,000,000 cells, with at most 1,000 cells per axis;
+  this is a provisional budget, not an xLights guarantee. The exporter aims
+  for at most 25% of typical spacing in position adjustment and warns if that
+  target cannot be met; this does not measure scan accuracy. Inspect the
+  result in xLights, especially after a warning. A model with multiple
+  completely coincident positions and no
+  spatial extent cannot be exported.
 - **Export JSON** downloads the full model data, including the reconstructed
   points and camera information, rather than a filled-in coordinate list.
 
-The Pixelblaze and Hyperion exports provide one position per configured LED.
+The Pixelblaze, Hyperion and xLights exports provide one position per configured LED.
 Missing positions are estimated by interpolation along LED index, or
 extrapolated at the ends; they are not measured positions and can be
 misleading on irregular shapes. The model JSON retains only reconstructed
 points. Check the reconstructed count before relying on a complete-looking
-export.
+export. xLights additionally quantizes positions to its integer grid, so it
+cannot preserve exact floating-point coordinates.
 
 Spatial exports are centered and leveled, with the farthest reconstructed
 light at distance 1; they are not in meters. Their orientation matches the
@@ -189,6 +209,7 @@ change the coordinates. For another export format, contact
 | LED count is not found | Hold still for several seconds. Check that the beacon is running and that LEDs are distinct, colorful and contrasted against the background. Reduce exposure or LED brightness if they are clipped to white. |
 | Few lights are reconstructed | Reveal occluded lights, move slowly through more viewpoints with overlap, and avoid reflections and motion blur. Decoding an ID alone is not enough for 3D. |
 | Only a flat projection appears | Move the camera sideways through more distinct viewpoints, keeping shared lights visible. A nearly flat arrangement or too little parallax can make 3D reconstruction difficult. |
+| xLights export warns about position adjustments | Inspect the imported model. Closely spaced or interpolated LEDs may need more grid resolution than the budget allows; recapture missing lights or use a coordinate export if accuracy is essential. |
 | Video cannot be opened | Try current Chrome and a non-fragmented MP4 with a supported codec. A file extension alone does not guarantee codec support. |
 | Processing is slow or runs out of memory | Keep the tab open, close other apps, or process a saved recording on a more powerful machine. Dense scenes and long recordings need more resources. |
 

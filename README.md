@@ -127,10 +127,15 @@ rm ~/Library/LaunchAgents/com.mapper3d.server.plist
 3. **Model:** drag to rotate, pinch or wheel to zoom, shift-drag or use two
    fingers to pan, and tap a light to identify it. The menu toggles the string,
    indices and camera path and exports JSON, a Hyperion `PixelMap3d` (or 2D
-   `PixelMap` for a flat projection), or a Pixelblaze coordinate array. Missing
-   positions in the spatial exports are interpolated by LED index. The model
-   is centered, z up and scaled so the farthest light is at distance 1; the
-   string is leveled by its least-spread direction.
+   `PixelMap` for a flat projection), a Pixelblaze coordinate array, or an
+   xLights `.xmodel`. Missing positions in spatial exports are interpolated by
+   LED index. The model is centered, z up and scaled so the farthest light is at
+   distance 1; the string is leveled by its least-spread direction. The xLights
+   export uses a compressed grid (xLights 2024.13 or newer), limited to one
+   million cells; choose from three resolutions with grid dimensions, position
+   adjustments and a recommendation before downloading. A 2D option flattens
+   the rotated preview without perspective and is required for flat projections.
+   See the [export guide](docs/manual/README.md#4-export-your-coordinates).
 
 `viewer.html?model=<url>` opens a finished model directly. Scan errors show an
 explanation and expandable technical details.

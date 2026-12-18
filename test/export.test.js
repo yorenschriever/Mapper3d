@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { ledPositions, toHyperion, toPixelblaze } from "../web/ui/export.js";
+import { ledPositions, toHyperion, toPixelblaze, toXmodel, xmodelOptions } from "../web/ui/export.js";
 import { orient3d } from "../web/view-math.js";
 
 const closePosition = (actual, expected) => {
@@ -87,4 +87,123 @@ test("fills every index with the only known LED position", () => {
 
 test("rejects exports with no reconstructed LED positions", () => {
   assert.throws(() => ledPositions({ count: 3, cameras: [], points: [] }), /without reconstructed LEDs/);
+});
+
+test("exports every LED to a distinct xLights cell with the requested orientation", () => {
+  const raw = {
+    count: 5, cameras: [], points: [
+      { index: 0, x: 0, y: 0, z: 0 },
+      { index: 1, x: 1, y: 0, z: 0 },
+      { index: 2, x: 0, y: 2, z: 0 },
+      { index: 3, x: 0, y: 0, z: 3 },
+      { index: 4, x: 1, y: 1, z: 1 },
+    ],
+  };
+  const orientation = { yaw: 0.6, pitch: 0.3 };
+  const result = toXmodel(raw, orientation);
+  const compressed = result.xml.match(/CustomModelCompressed="([^"]+)"/)[1];
+  const entries = compressed.split(";").map(entry => entry.split(",").map(Number));
+  assert.deepEqual(entries.map(entry => entry[0]), [1, 2, 3, 4, 5]);
+  assert.equal(new Set(entries.map(entry => entry.slice(1).join(","))).size, raw.count);
+  assert.ok(result.cells <= 1_000_000);
+  assert.ok(result.meetsTarget);
+  const positions = ledPositions(raw).map(point => orient3d(point, orientation));
+  for (let a = 0; a < entries.length; a++) for (let b = a + 1; b < entries.length; b++) {
+    const grid = [entries[b][2] - entries[a][2], entries[a][3] - entries[b][3], entries[a][1] - entries[b][1]];
+    const actual = positions[b].map((value, axis) => value - positions[a][axis]);
+    assert.ok(grid.reduce((sum, value, axis) => sum + value * actual[axis], 0) > 0);
+  }
+});
+
+test("separates colliding LEDs without silently overwriting their numbers", () => {
+  const raw = { count: 3, cameras: [], points: [
+    { index: 0, x: 0, y: 0, z: 0 },
+    { index: 1, x: 0, y: 0, z: 0 },
+    { index: 2, x: 1, y: 0, z: 0 },
+  ] };
+  const result = toXmodel(raw);
+  const entries = result.xml.match(/CustomModelCompressed="([^"]+)"/)[1].split(";");
+  assert.equal(new Set(entries.map(entry => entry.split(",").slice(1).join(","))).size, 3);
+  assert.equal(result.adjusted, 1);
+  assert.ok(result.maxError > 0);
+  assert.ok(result.maxError / result.spacing < 0.01);
+});
+
+test("reports when a spatial model cannot meet its accuracy target", () => {
+  const points = Array.from({ length: 10 }, (_, index) =>
+    ({ index, x: index * 0.00001, y: (index % 2) * 0.00001, z: (index % 3) * 0.00001 }));
+  points.push({ index: 10, x: 1, y: 1, z: 1 }, { index: 11, x: -1, y: 1, z: -1 },
+    { index: 12, x: 1, y: -1, z: -1 });
+  const result = toXmodel({ count: points.length, cameras: [], points });
+  assert.equal(result.meetsTarget, false);
+  assert.ok(result.adjusted > 0);
+  assert.ok(result.cells <= 1_000_000);
+  assert.equal(result.xml.match(/\d+,\d+,\d+,\d+/g).length, points.length);
+});
+
+test("provides three distinct bounded grids with separate cells and a justified recommendation", () => {
+  const points = Array.from({ length: 20 }, (_, index) => ({
+    index, x: Math.sin(index * 0.8), y: Math.cos(index * 0.4), z: index / 8,
+  }));
+  const { options, recommended } = xmodelOptions({ count: points.length, cameras: [], points });
+  assert.equal(options.length, 3);
+  assert.ok(options[0].cells < options[1].cells && options[1].cells < options[2].cells);
+  for (const option of options) {
+    const entries = option.xml.match(/CustomModelCompressed="([^"]+)"/)[1].split(";")
+      .map(entry => entry.split(",").map(Number));
+    assert.ok(option.cells <= 1_000_000);
+    assert.deepEqual(entries.map(entry => entry[0]), points.map(point => point.index + 1));
+    assert.equal(new Set(entries.map(entry => entry.slice(1).join(","))).size, points.length);
+  }
+  const target = options.findIndex(option => option.meetsTarget);
+  if (target >= 0) assert.equal(recommended, target);
+  else assert.equal(options[recommended].maxError, Math.min(...options.map(option => option.maxError)));
+});
+
+test("2D xLights export drops rotated depth without perspective or losing LEDs", () => {
+  const raw = { count: 5, cameras: [], points: [
+    { index: 0, x: 0, y: 0, z: 0 }, { index: 1, x: 1, y: 0, z: 0 },
+    { index: 2, x: 0, y: 2, z: 0 }, { index: 3, x: 0, y: 0, z: 3 },
+    { index: 4, x: 1, y: 1, z: 1 },
+  ] };
+  const orientation = { yaw: 0.6, pitch: 0.4 };
+  const positions = ledPositions(raw).map(point => orient3d(point, orientation));
+  const { options, recommended } = xmodelOptions(raw, orientation, { flatten: true });
+  for (const option of options) {
+    const entries = option.xml.match(/CustomModelCompressed="([^"]+)"/)[1].split(";")
+      .map(entry => entry.split(",").map(Number));
+    assert.equal(option.dimensions[2], 1);
+    assert.ok(entries.every(entry => entry[3] === 0));
+    assert.equal(new Set(entries.map(entry => entry.slice(1).join(","))).size, raw.count);
+  }
+  const option = options[recommended];
+  const entries = option.xml.match(/CustomModelCompressed="([^"]+)"/)[1].split(";")
+    .map(entry => entry.split(",").map(Number));
+  const ranges = [0, 2].map(axis => Math.max(...positions.map(p => p[axis])) - Math.min(...positions.map(p => p[axis])));
+  const pitch = Math.max(...ranges) / (option.dimensions[ranges[0] >= ranges[1] ? 0 : 1] - 1);
+  for (let a = 0; a < entries.length; a++) for (let b = a + 1; b < entries.length; b++) {
+    const grid = [(entries[b][2] - entries[a][2]) * pitch, (entries[a][1] - entries[b][1]) * pitch];
+    const difference = [positions[b][0] - positions[a][0], positions[b][2] - positions[a][2]];
+    assert.ok(Math.hypot(...grid.map((value, axis) => value - difference[axis])) <= 2 * option.maxError + 1e-10);
+  }
+  const unrotated = xmodelOptions(raw, { yaw: 0, pitch: 0 }, { flatten: true });
+  assert.notEqual(option.xml, unrotated.options[unrotated.recommended].xml);
+});
+
+test("a flat projection always exports as 2D even if flattening is not requested", () => {
+  const raw = { kind: "projection", count: 3, cameras: [], points: [
+    { index: 0, x: 0, y: 0, z: 0 }, { index: 1, x: 2, y: 0, z: 0 },
+    { index: 2, x: 1, y: 1, z: 0 },
+  ] };
+  for (const option of xmodelOptions(raw, { yaw: 0.7, pitch: 0.5 }, { flatten: false }).options) {
+    assert.equal(option.dimensions[2], 1);
+    assert.ok(option.xml.match(/CustomModelCompressed="([^"]+)"/)[1].split(";")
+      .every(entry => entry.endsWith(",0")));
+  }
+});
+
+test("rejects multiple coincident LEDs but supports a single LED", () => {
+  const point = { index: 0, x: 1, y: 2, z: 3 };
+  assert.deepEqual(toXmodel({ count: 1, cameras: [], points: [point] }).dimensions, [1, 1, 1]);
+  assert.throws(() => toXmodel({ count: 2, cameras: [], points: [point] }), /coincident LEDs/);
 });

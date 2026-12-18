@@ -70,7 +70,10 @@ live evidence and validates any proposed starting pair.
    reconstruction retries with all viewpoints and may return an approximate
    flat projection. The resulting model returns to the UI, where
    [`web/ui/model-screen.js`](../web/ui/model-screen.js) displays it and offers
-   exports.
+   exports. [`web/ui/export.js`](../web/ui/export.js) interpolates missing
+   positions for spatial exports and quantizes the rotated preview into a bounded
+   sparse xLights custom-model grid, optionally flattening depth, and reports
+   collisions and position error.
 
 ## The live-guidance side path
 

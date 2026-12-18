@@ -835,6 +835,22 @@ coordinates, camera path and a flat-fallback indication. Some spatial export
 formats interpolate missing positions along LED index; interpolated entries
 are not measurements.
 
+The xLights export uses the current viewer rotation and a single uniform
+grid spacing for all axes. The optional 2D mode, required for flat fallback
+models, discards depth after rotation without applying a perspective projection.
+It tests successively finer grids with at most
+1,000,000 cells and 1,000 cells per axis, aiming for unique rounded cells and
+maximum displacement of 25% of the median nonzero nearest-neighbor distance.
+The low and high choices use approximately half and twice the selected grid's
+resolution, within the same limits; some choices may coincide at the limits.
+Colliding nodes are placed in nearest unoccupied cells and final displacement is
+reported for each choice. The smallest choice meeting the target is recommended,
+or the choice with the lowest maximum displacement if none meets it. The sparse
+`CustomModelCompressed` coordinates use one-based
+node numbers, top-to-bottom rows and front-to-back layers; xLights 2024.13 or
+newer is required. The cell budget and accuracy threshold are heuristics, not
+claims about reconstruction accuracy or xLights performance.
+
 Useful language-independent structures:
 
 ```
