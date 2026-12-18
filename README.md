@@ -14,6 +14,8 @@ For a detailed description of the algorithm, see [algorithm](docs/algorithm.md).
 ## Firmware
 
 The ESP-IDF and Arduino firmware projects are in separate folders.
+For WLED controllers, the [WLED UDP beacon](docs/manual/wled-udp.md) streams
+the same symbols over UDP without the need to flash firmware.
 
 ### ESP-IDF
 

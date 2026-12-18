@@ -77,6 +77,8 @@ Install the Mapper3D beacon firmware using one of these guides:
 
 - [Arduino IDE or PlatformIO](arduino.md)
 - [ESP-IDF](esp-idf.md) — used for the 500-LED test described below
+- For WLED controllers, the [WLED UDP beacon](docs/manual/wled-udp.md) streams
+the same symbols over UDP without the need to flash firmware.
 
 Set the correct LED count and data GPIO for your project. By default, the
 firmware flashes all LEDs **red, green, then blue** at startup, before the
