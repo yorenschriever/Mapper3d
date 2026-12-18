@@ -183,16 +183,34 @@ Open the model's three-dot menu:
   result in xLights, especially after a warning. A model with multiple
   completely coincident positions and no
   spatial extent cannot be exported.
+- **Export WLED Map** downloads a `ledmap.json` for WLED's 2D matrix effects.
+  The current preview rotation is flattened orthographically: depth is lost.
+  Choose low, medium or high resolution in the same grid-options panel.
+  It shows grid dimensions, cells, maximum adjustment relative to typical
+  spacing and collision moves, and recommends an option. Every LED is assigned
+  its own cell; `-1` marks gaps. A higher resolution can improve accuracy but
+  uses more controller memory and effect processing time. Choices can coincide
+  at the budget limits. The provisional limit is 1,536 cells and 128 per axis,
+  not a guarantee that a particular WLED device can handle the map. Some
+  firmware or devices have smaller memory or matrix limits; use a lower
+  resolution or a smaller model if loading or effects fail. Models exceeding
+  the cell budget, or multiple LEDs with no projected spatial extent, cannot
+  be exported.
+  In WLED configure the physical LED count and enable a 2D matrix with the
+  selected width and height, then upload `ledmap.json` through the device's
+  `/edit` page and restart WLED. Check the matrix segment and 2D effects.
+  The physical LED order must match the scanned indices. See
+  [WLED mapping](https://kno.wled.ge/advanced/mapping/).
 - **Export JSON** downloads the full model data, including the reconstructed
   points and camera information, rather than a filled-in coordinate list.
 
-The Pixelblaze, Hyperion and xLights exports provide one position per configured LED.
+The Pixelblaze, Hyperion, xLights and WLED exports provide one position per configured LED.
 Missing positions are estimated by interpolation along LED index, or
 extrapolated at the ends; they are not measured positions and can be
 misleading on irregular shapes. The model JSON retains only reconstructed
 points. Check the reconstructed count before relying on a complete-looking
-export. xLights additionally quantizes positions to its integer grid, so it
-cannot preserve exact floating-point coordinates.
+export. xLights and WLED additionally quantize positions to integer grids, so
+they cannot preserve exact floating-point coordinates.
 
 Spatial exports are centered and leveled, with the farthest reconstructed
 light at distance 1; they are not in meters. Their orientation matches the
@@ -210,6 +228,7 @@ change the coordinates. For another export format, contact
 | Few lights are reconstructed | Reveal occluded lights, move slowly through more viewpoints with overlap, and avoid reflections and motion blur. Decoding an ID alone is not enough for 3D. |
 | Only a flat projection appears | Move the camera sideways through more distinct viewpoints, keeping shared lights visible. A nearly flat arrangement or too little parallax can make 3D reconstruction difficult. |
 | xLights export warns about position adjustments | Inspect the imported model. Closely spaced or interpolated LEDs may need more grid resolution than the budget allows; recapture missing lights or use a coordinate export if accuracy is essential. |
+| WLED map does not load or effects are slow | Check the physical LED count, 2D matrix dimensions and segment, then try a lower-resolution map. Firmware and available memory may limit usable matrix size. |
 | Video cannot be opened | Try current Chrome and a non-fragmented MP4 with a supported codec. A file extension alone does not guarantee codec support. |
 | Processing is slow or runs out of memory | Keep the tab open, close other apps, or process a saved recording on a more powerful machine. Dense scenes and long recordings need more resources. |
 

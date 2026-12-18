@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { ledPositions, toHyperion, toPixelblaze, toXmodel, xmodelOptions } from "../web/ui/export.js";
+import { ledPositions, toHyperion, toPixelblaze, toXmodel, wledOptions, xmodelOptions } from "../web/ui/export.js";
 import { orient3d } from "../web/view-math.js";
 
 const closePosition = (actual, expected) => {
@@ -206,4 +206,88 @@ test("rejects multiple coincident LEDs but supports a single LED", () => {
   const point = { index: 0, x: 1, y: 2, z: 3 };
   assert.deepEqual(toXmodel({ count: 1, cameras: [], points: [point] }).dimensions, [1, 1, 1]);
   assert.throws(() => toXmodel({ count: 2, cameras: [], points: [point] }), /coincident LEDs/);
+});
+
+test("exports rotated 2D WLED maps with unique zero-based LEDs and gaps", () => {
+  const raw = { count: 6, cameras: [], points: [
+    { index: 0, x: 0, y: 0, z: 0 }, { index: 1, x: 0, y: 0, z: 0 },
+    { index: 2, x: 2, y: 0, z: 0 }, { index: 3, x: 0, y: 2, z: 0 },
+    { index: 4, x: 0, y: 0, z: 2 }, { index: 5, x: 2, y: 1, z: 2 },
+  ] };
+  const orientation = { yaw: 0.6, pitch: 0.4 };
+  const result = wledOptions(raw, orientation);
+  assert.equal(result.options.length, 3);
+  for (const option of result.options) {
+    const { width, height, map } = JSON.parse(option.json);
+    assert.deepEqual(option.dimensions, [width, height]);
+    assert.equal(map.length, width * height);
+    assert.ok(width >= 2 && height >= 2 && width <= 128 && height <= 128);
+    assert.ok(map.length <= 1536);
+    assert.deepEqual(map.filter(value => value >= 0).sort((a, b) => a - b), [0, 1, 2, 3, 4, 5]);
+    assert.ok(map.some(value => value === -1));
+    assert.ok(option.adjusted >= 1);
+  }
+  const rotated = result.options[result.recommended].json;
+  const { width, map } = JSON.parse(rotated);
+  const positions = ledPositions(raw).map(point => orient3d(point, orientation));
+  let comparisons = 0;
+  for (let a = 0; a < raw.count; a++) for (let b = a + 1; b < raw.count; b++) {
+    const first = map.indexOf(a), second = map.indexOf(b);
+    const delta = [second % width - first % width, Math.floor(first / width) - Math.floor(second / width)];
+    for (const [axis, coordinate] of [[0, 0], [1, 2]]) {
+      const difference = positions[b][coordinate] - positions[a][coordinate];
+      if (Math.abs(difference) > 2 * result.options[result.recommended].maxError) {
+        assert.equal(Math.sign(delta[axis]), Math.sign(difference));
+        comparisons++;
+      }
+    }
+  }
+  assert.ok(comparisons > 0);
+  const straight = wledOptions(raw);
+  assert.notEqual(rotated, straight.options[straight.recommended].json);
+});
+
+test("WLED pads a narrow projection to fit colliding LEDs and keeps each index", () => {
+  const points = Array.from({ length: 60 }, (_, index) =>
+    ({ index, x: index < 30 ? 0 : 1, y: 0, z: 0 }));
+  for (const option of wledOptions({ count: points.length, cameras: [], points }, { yaw: Math.PI / 2, pitch: 0 }).options) {
+    const { width, height, map } = JSON.parse(option.json);
+    assert.ok(width >= 2 && height >= 2);
+    assert.deepEqual(map.filter(index => index >= 0).sort((a, b) => a - b),
+      points.map(point => point.index));
+  }
+});
+
+test("WLED and flattened xLights place the same rotated LEDs when their grids match", () => {
+  const raw = { count: 5, cameras: [], points: [
+    { index: 0, x: 0, y: 0, z: 0 }, { index: 1, x: 1, y: 0, z: 0 },
+    { index: 2, x: 0, y: 2, z: 0 }, { index: 3, x: 0, y: 0, z: 3 },
+    { index: 4, x: 1, y: 1, z: 1 },
+  ] };
+  const orientation = { yaw: 0.6, pitch: 0.4 };
+  const wled = wledOptions(raw, orientation);
+  const xlights = xmodelOptions(raw, orientation, { flatten: true });
+  const map = JSON.parse(wled.options[wled.recommended].json);
+  const option = xlights.options[xlights.recommended];
+  assert.deepEqual(option.dimensions, [map.width, map.height, 1]);
+  const entries = option.xml.match(/CustomModelCompressed="([^"]+)"/)[1].split(";")
+    .map(entry => entry.split(",").map(Number));
+  for (const [node, row, column] of entries) assert.equal(map.map[row * map.width + column], node - 1);
+});
+
+test("WLED exports a single LED in a 2D matrix and rejects models over budget", () => {
+  const point = { index: 0, x: 0, y: 0, z: 0 };
+  const { options } = wledOptions({ count: 1, cameras: [], points: [point] });
+  assert.deepEqual(JSON.parse(options[0].json), { map: [0, -1, -1, -1], width: 2, height: 2 });
+  assert.throws(() => wledOptions({ count: 1537, cameras: [], points: [point] }), /1,536-cell WLED/);
+});
+
+test("WLED supports a model at its 1,536-cell limit", () => {
+  const points = Array.from({ length: 1536 }, (_, index) =>
+    ({ index, x: Math.sin(index * 0.3), y: Math.cos(index * 0.3), z: index / 1536 }));
+  const result = wledOptions({ count: points.length, cameras: [], points }, { yaw: 0.7, pitch: 0.4 });
+  const { width, height, map } = JSON.parse(result.options[result.recommended].json);
+  assert.equal(width * height, 1536);
+  assert.deepEqual(map.filter(index => index >= 0).sort((a, b) => a - b),
+    points.map(point => point.index));
 });

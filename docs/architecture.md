@@ -72,8 +72,8 @@ live evidence and validates any proposed starting pair.
    [`web/ui/model-screen.js`](../web/ui/model-screen.js) displays it and offers
    exports. [`web/ui/export.js`](../web/ui/export.js) interpolates missing
    positions for spatial exports and quantizes the rotated preview into a bounded
-   sparse xLights custom-model grid, optionally flattening depth, and reports
-   collisions and position error.
+   sparse xLights custom-model grid, optionally flattening depth, or a smaller
+   dense 2D WLED map, and reports collisions and position error.
 
 ## The live-guidance side path
 

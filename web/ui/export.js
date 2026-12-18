@@ -59,15 +59,22 @@ export function toPixelblaze(raw, orientation = { yaw: 0, pitch: 0 }) {
 const XLIGHTS_MAX_CELLS = 1_000_000;
 const XLIGHTS_MAX_AXIS = 1000;
 const XLIGHTS_ERROR_FRACTION = 0.25;
+const WLED_MAX_CELLS = 1536;
+const WLED_MAX_AXIS = 128;
 
-/** Prepare three bounded xLights grids and recommend an accuracy/performance balance. */
-export function xmodelOptions(raw, orientation = { yaw: 0, pitch: 0 }, { flatten = false } = {}) {
-  const isFlat = flatten || raw.kind === "projection";
+function gridOptions(raw, orientation, { flatten, wled }) {
+  const maxCells = wled ? WLED_MAX_CELLS : XLIGHTS_MAX_CELLS;
+  const maxAxis = wled ? WLED_MAX_AXIS : XLIGHTS_MAX_AXIS;
+  const target = wled ? "WLED" : "xLights";
+  const isFlat = wled || flatten || raw.kind === "projection";
   const positions = ledPositions(raw).map(position => {
     const [x, depth, up] = orient3d(position, orientation);
     return [x, isFlat ? 0 : depth, up];
   });
   if (!positions.every(p => p.every(Number.isFinite))) throw new Error("Cannot export non-finite LED positions");
+  if (positions.length > maxCells) {
+    throw new Error(`The LEDs cannot be placed within the ${maxCells.toLocaleString()}-cell ${target} grid budget`);
+  }
   const min = [0, 1, 2].map(axis => Math.min(...positions.map(p => p[axis])));
   const max = [0, 1, 2].map(axis => Math.max(...positions.map(p => p[axis])));
   const extent = max.map((value, axis) => value - min[axis]);
@@ -85,9 +92,21 @@ export function xmodelOptions(raw, orientation = { yaw: 0, pitch: 0 }, { flatten
     return Math.sqrt(squared);
   }).filter(Number.isFinite).sort((a, b) => a - b);
   const spacing = nearest.length ? nearest[Math.floor(nearest.length / 2)] : 0;
+  const dimensionsAt = pitch => {
+    const dimensions = extent.map(value => Math.round(value / pitch) + 1);
+    if (!wled) return dimensions;
+    const width = Math.max(2, dimensions[0]), height = Math.max(2, dimensions[2]);
+    const choices = [
+      [Math.max(width, Math.ceil(positions.length / height)), height],
+      [width, Math.max(height, Math.ceil(positions.length / width))],
+    ].filter(([x, z]) => x <= maxAxis && z <= maxAxis && x * z <= maxCells);
+    if (!choices.length) return null;
+    choices.sort((a, b) => a[0] * a[1] - b[0] * b[1]);
+    return [choices[0][0], 1, choices[0][1]];
+  };
   const candidateAt = steps => {
     const pitch = span / steps;
-    const dimensions = extent.map(value => Math.round(value / pitch) + 1);
+    const dimensions = dimensionsAt(pitch);
     const cells = positions.map(point => point.map((value, axis) => Math.round((value - min[axis]) / pitch)));
     const collisions = cells.length - new Set(cells.map(cell => cell.join(","))).size;
     const maxError = Math.max(...positions.map((point, index) =>
@@ -95,17 +114,23 @@ export function xmodelOptions(raw, orientation = { yaw: 0, pitch: 0 }, { flatten
     return { steps, pitch, dimensions, cells, collisions, maxError };
   };
   let best, selected, firstStep, lastStep;
+  const validSteps = [];
   if (!span) {
-    selected = { steps: 0, pitch: 1, dimensions: [1, 1, 1], cells: [[0, 0, 0]], collisions: 0, maxError: 0 };
+    selected = { steps: 0, pitch: 1, dimensions: wled ? [2, 1, 2] : [1, 1, 1],
+      cells: [[0, 0, 0]], collisions: 0, maxError: 0 };
   } else {
-    for (let steps = 1; steps < XLIGHTS_MAX_AXIS; steps++) {
+    for (let steps = 1; steps < maxAxis; steps++) {
       const pitch = span / steps;
-      const dimensions = extent.map(value => Math.round(value / pitch) + 1);
+      const baseCells = extent.reduce((product, value) => product * (Math.round(value / pitch) + 1), 1);
+      if (baseCells > maxCells) break;
+      const dimensions = dimensionsAt(pitch);
+      if (!dimensions) continue;
       const cellCount = dimensions.reduce((a, b) => a * b, 1);
-      if (cellCount > XLIGHTS_MAX_CELLS) break;
+      if (cellCount > maxCells) break;
       if (cellCount < positions.length) continue;
       firstStep ??= steps;
       lastStep = steps;
+      validSteps.push(steps);
       if (!selected) {
         const candidate = candidateAt(steps);
         if (!best || candidate.collisions < best.collisions || (candidate.collisions === best.collisions &&
@@ -116,7 +141,7 @@ export function xmodelOptions(raw, orientation = { yaw: 0, pitch: 0 }, { flatten
   }
   selected ??= best;
   if (!selected || selected.dimensions.reduce((a, b) => a * b, 1) < positions.length) {
-    throw new Error("The LEDs cannot be placed within the 1,000,000-cell xLights grid budget");
+    throw new Error(`The LEDs cannot be placed within the ${maxCells.toLocaleString()}-cell ${target} grid budget`);
   }
 
   const finish = candidate => {
@@ -140,7 +165,7 @@ export function xmodelOptions(raw, orientation = { yaw: 0, pitch: 0 }, { flatten
               }
           if (closest && (radius + 0.5) * pitch > closestDistance) break;
         }
-        if (!closest) throw new Error("The LEDs cannot be placed within the xLights grid");
+        if (!closest) throw new Error(`The LEDs cannot be placed within the ${target} grid`);
         cell = closest;
         key = cell.join(",");
         adjusted++;
@@ -151,20 +176,42 @@ export function xmodelOptions(raw, orientation = { yaw: 0, pitch: 0 }, { flatten
 
     const low = [0, 1, 2].map(axis => Math.min(...cells.map(cell => cell[axis])));
     const high = [0, 1, 2].map(axis => Math.max(...cells.map(cell => cell[axis])));
-    const [width, depth, height] = high.map((value, axis) => value - low[axis] + 1);
+    let [width, depth, height] = high.map((value, axis) => value - low[axis] + 1);
+    if (wled) { width = Math.max(width, 2); height = Math.max(height, 2); }
     const maxError = Math.max(...positions.map((point, index) =>
       Math.hypot(...point.map((value, axis) => min[axis] + cells[index][axis] * pitch - value))));
-    const compressed = cells.map(([x, y, z], index) => `${index + 1},${high[2] - z},${x - low[0]},${high[1] - y}`).join(";");
-    const xml = `<?xml version="1.0" encoding="UTF-8"?>\n<custommodel name="Mapper3D" parm1="${width}" parm2="${height}" Depth="${depth}" StringType="RGB Nodes" CustomModelCompressed="${compressed}"/>\n`;
-    return { xml, dimensions: [width, height, depth], cells: width * height * depth, adjusted,
+    let output;
+    if (wled) {
+      const map = Array(width * height).fill(-1);
+      cells.forEach(([x, , z], index) => { map[(high[2] - z) * width + x - low[0]] = index; });
+      output = { json: `${JSON.stringify({ map, width, height })}\n` };
+    } else {
+      const compressed = cells.map(([x, y, z], index) => `${index + 1},${high[2] - z},${x - low[0]},${high[1] - y}`).join(";");
+      output = { xml: `<?xml version="1.0" encoding="UTF-8"?>\n<custommodel name="Mapper3D" parm1="${width}" parm2="${height}" Depth="${depth}" StringType="RGB Nodes" CustomModelCompressed="${compressed}"/>\n` };
+    }
+    return { ...output, dimensions: wled ? [width, height] : [width, height, depth], cells: width * height * depth, adjusted,
       maxError, spacing, meetsTarget: maxError <= spacing * XLIGHTS_ERROR_FRACTION };
   };
-  const low = span ? candidateAt(Math.max(firstStep, Math.floor(selected.steps / 2))) : selected;
-  const high = span ? candidateAt(Math.min(lastStep, Math.max(selected.steps + 1, selected.steps * 2))) : selected;
+  const validStep = (desired, steps) => steps.reduce((best, step) =>
+    Math.abs(step - desired) < Math.abs(best - desired) ? step : best);
+  const lowStep = span ? Math.max(firstStep, Math.floor(selected.steps / 2)) : 0;
+  const highStep = span ? Math.min(lastStep, Math.max(selected.steps + 1, selected.steps * 2)) : 0;
+  const low = span ? candidateAt(wled ? validStep(lowStep, validSteps.filter(step => step <= selected.steps)) : lowStep) : selected;
+  const high = span ? candidateAt(wled ? validStep(highStep, validSteps.filter(step => step >= selected.steps)) : highStep) : selected;
   const options = [low, selected, high].map(finish);
   const recommended = options.findIndex(option => option.meetsTarget);
   return { options, recommended: recommended >= 0 ? recommended :
     options.reduce((bestIndex, option, index) => option.maxError < options[bestIndex].maxError ? index : bestIndex, 0) };
+}
+
+/** Prepare three bounded xLights grids and recommend an accuracy/performance balance. */
+export function xmodelOptions(raw, orientation = { yaw: 0, pitch: 0 }, { flatten = false } = {}) {
+  return gridOptions(raw, orientation, { flatten, wled: false });
+}
+
+/** Prepare WLED-compatible 2D maps using the rotated preview without perspective. */
+export function wledOptions(raw, orientation = { yaw: 0, pitch: 0 }) {
+  return gridOptions(raw, orientation, { flatten: true, wled: true });
 }
 
 /** The recommended xLights model, for non-interactive callers. */

@@ -128,13 +128,15 @@ rm ~/Library/LaunchAgents/com.mapper3d.server.plist
    fingers to pan, and tap a light to identify it. The menu toggles the string,
    indices and camera path and exports JSON, a Hyperion `PixelMap3d` (or 2D
    `PixelMap` for a flat projection), a Pixelblaze coordinate array, or an
-   xLights `.xmodel`. Missing positions in spatial exports are interpolated by
+   xLights `.xmodel`, or a WLED 2D `ledmap.json`. Missing positions in spatial exports are interpolated by
    LED index. The model is centered, z up and scaled so the farthest light is at
    distance 1; the string is leveled by its least-spread direction. The xLights
    export uses a compressed grid (xLights 2024.13 or newer), limited to one
    million cells; choose from three resolutions with grid dimensions, position
    adjustments and a recommendation before downloading. A 2D option flattens
    the rotated preview without perspective and is required for flat projections.
+   The WLED export uses the rotated preview as a 2D matrix, with a smaller,
+   provisional grid budget suited to controller memory.
    See the [export guide](docs/manual/README.md#4-export-your-coordinates).
 
 `viewer.html?model=<url>` opens a finished model directly. Scan errors show an

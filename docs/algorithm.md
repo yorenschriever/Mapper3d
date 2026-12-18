@@ -851,6 +851,14 @@ node numbers, top-to-bottom rows and front-to-back layers; xLights 2024.13 or
 newer is required. The cell budget and accuracy threshold are heuristics, not
 claims about reconstruction accuracy or xLights performance.
 
+The WLED export uses the same rotated, orthographic 2D grid selection and
+collision handling, with a separate provisional budget of 1,536 cells and
+128 cells per axis. The grid is at least 2 by 2 and can be padded to make room
+for projected collisions. It writes a dense row-major `ledmap.json` with
+zero-based physical LED indices and `-1` gaps. WLED firmware, available
+memory and matrix configuration impose additional limits; the budget is not
+a compatibility guarantee.
+
 Useful language-independent structures:
 
 ```
