@@ -73,7 +73,8 @@ live evidence and validates any proposed starting pair.
    exports. [`web/ui/export.js`](../web/ui/export.js) interpolates missing
    positions for spatial exports and quantizes the rotated preview into a bounded
    sparse xLights custom-model grid, optionally flattening depth, or a smaller
-   dense 2D WLED map, and reports collisions and position error.
+   dense 2D WLED map, and reports collisions and position error. It also
+   exports a FastLED ScreenMap or 2D/3D coordinate array.
 
 ## The live-guidance side path
 

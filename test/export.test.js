@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { ledPositions, toHyperion, toPixelblaze, toXmodel, wledOptions, xmodelOptions } from "../web/ui/export.js";
+import { ledPositions, toFastled, toHyperion, toPixelblaze, toXmodel, wledOptions, xmodelOptions } from "../web/ui/export.js";
 import { orient3d } from "../web/view-math.js";
 
 const closePosition = (actual, expected) => {
@@ -72,6 +72,73 @@ test("exports Pixelblaze coordinate arrays in LED index order", () => {
   assert.equal(map.length, 3);
   assert.ok(map.every(position => position.length === 3 && position.every(Number.isFinite)));
   closePosition(map[1], positions[1]);
+});
+
+const fastledModel = { count: 6, cameras: [], points: [
+  { index: 1, x: 0, y: 0, z: 0 },
+  { index: 3, x: 1, y: 2, z: 3 },
+  { index: 4, x: 2, y: 1, z: 0 },
+] };
+const fastledOrientation = { yaw: 0.6, pitch: 0.4 };
+const cppRows = text => [...text.matchAll(/^  \{([^}]+)\},$/gm)]
+  .map(match => match[1].split(", ").map(value => Number(value.replace(/f$/, ""))));
+
+test("exports matching rotated ScreenMap JSON and C++ in LED order", () => {
+  const json = toFastled(fastledModel, fastledOrientation, { kind: "screenmap", format: "json" });
+  const cpp = toFastled(fastledModel, fastledOrientation);
+  const { x, y } = JSON.parse(json.text).map.mapper3d;
+  const positions = ledPositions(fastledModel).map(position => orient3d(position, fastledOrientation));
+  assert.equal(json.name, "fastled-screenmap.json");
+  assert.equal(cpp.name, "fastled-screenmap.h");
+  assert.match(cpp.text, /static const fl::vec2f mapper3dScreenPositions\[\]/);
+  assert.match(cpp.text, /setScreenMap\(fl::ScreenMap\(mapper3dScreenPositions\)\)/);
+  const rows = cppRows(cpp.text);
+  assert.equal(rows.length, fastledModel.count);
+  for (let i = 0; i < positions.length; i++) {
+    closePosition([x[i], y[i]], [positions[i][0], -positions[i][2]]);
+    closePosition(rows[i], [x[i], y[i]]);
+  }
+});
+
+test("exports 2D and 3D FastLED coordinates in float and 8-bit formats without clipping", () => {
+  const positions = ledPositions(fastledModel).map(position => orient3d(position, fastledOrientation));
+  assert.ok(positions.some(position => position.some(value => Math.abs(value) > 1)));
+  for (const dimensions of [2, 3]) for (const precision of ["float", "int8", "uint8"]) {
+    const output = toFastled(fastledModel, fastledOrientation, { kind: "coordinates", dimensions, precision });
+    const rows = cppRows(output.text);
+    const expected = positions.map(([x, depth, up]) => dimensions === 2 ? [x, up] : [x, depth, up]);
+    assert.equal(rows.length, fastledModel.count);
+    assert.ok(rows.every(row => row.length === dimensions));
+    if (precision === "float") {
+      rows.forEach((row, i) => closePosition(row, expected[i]));
+    } else {
+      const step = Number(output.text.match(/mapper3dStep = ([^f]+)f;/)[1]);
+      const offset = Number(output.text.match(/mapper3dOffset = ([^f]+)f;/)[1]);
+      for (let i = 0; i < rows.length; i++) for (let axis = 0; axis < dimensions; axis++) {
+        const value = rows[i][axis];
+        assert.ok(Number.isInteger(value));
+        assert.ok(value >= (precision === "int8" ? -127 : 0) && value <= (precision === "int8" ? 127 : 255));
+        assert.ok(Math.abs(value * step + offset - expected[i][axis]) <= step / 2 + 1e-12);
+      }
+    }
+  }
+});
+
+test("FastLED forces flat projections to 2D and rejects invalid export options", () => {
+  const projection = { ...fastledModel, kind: "projection" };
+  assert.throws(() => toFastled(projection, fastledOrientation, { kind: "coordinates", dimensions: 3 }), /3D coordinates are unavailable/);
+  assert.equal(cppRows(toFastled(projection, fastledOrientation, { kind: "coordinates", dimensions: 2 }).text).length, projection.count);
+  assert.throws(() => toFastled(fastledModel, fastledOrientation, { kind: "coordinates", precision: "int" }), /Invalid FastLED/);
+  assert.throws(() => toFastled({ count: 1, cameras: [], points: [] }), /without reconstructed LEDs/);
+});
+
+test("FastLED 8-bit formats encode a coincident model without dividing by zero", () => {
+  const raw = { count: 2, cameras: [], points: [{ index: 0, x: 1, y: 1, z: 1 }] };
+  for (const [precision, zero] of [["int8", 0], ["uint8", 128]]) {
+    const result = toFastled(raw, undefined, { kind: "coordinates", dimensions: 3, precision });
+    assert.deepEqual(cppRows(result.text), [[zero, zero, zero], [zero, zero, zero]]);
+    assert.doesNotMatch(result.text, /NaN|Infinity/);
+  }
 });
 
 test("fills every index with the only known LED position", () => {

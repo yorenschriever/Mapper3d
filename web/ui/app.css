@@ -143,6 +143,12 @@ button { font: inherit; color: inherit; }
 .xmodel-download { display: flex; align-items: center; gap: 7px; background: #c4b4ff; color: #211b36; }
 .xmodel-download svg { width: 18px; height: 18px; }
 .xmodel-download:disabled { opacity: 0.45; cursor: default; }
+.fastled-dialog { width: min(620px, calc(100% - 32px)); }
+.fastled-fields { display: grid; gap: 16px; }
+.fastled-fields label { display: grid; gap: 7px; font-size: 13px; font-weight: 600; }
+.fastled-fields select { width: 100%; padding: 11px 12px; border: 1px solid rgba(255, 255, 255, 0.16);
+                         border-radius: 10px; background: #30313f; color: var(--text); font: inherit; }
+.fastled-fields .xmodel-note, .fastled-fields .xmodel-explanation { margin-top: 0; }
 @media (max-width: 600px) {
   .xmodel-dialog { padding: 20px; }
   .xmodel-heading h2 { font-size: 21px; }

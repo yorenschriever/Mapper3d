@@ -1,5 +1,5 @@
 import { html, useEffect, useMemo, useRef, useState } from "../vendor/preact.js";
-import { download, toHyperion, toPixelblaze, wledOptions, xmodelOptions } from "./export.js";
+import { download, toFastled, toHyperion, toPixelblaze, wledOptions, xmodelOptions } from "./export.js";
 import { createModelView, prepareModel } from "./model-view.js";
 import { BackIcon, CloseIcon, DownloadIcon, KebabMenu } from "./widgets.js";
 
@@ -99,6 +99,83 @@ function GridExportDialog({ raw, orientation, format, onClose }) {
     </dialog>`;
 }
 
+function FastledDialog({ raw, orientation, onClose }) {
+  const dialog = useRef(null);
+  const isProjection = raw.kind === "projection";
+  const [kind, setKind] = useState("screenmap");
+  const [format, setFormat] = useState("cpp");
+  const [dimensions, setDimensions] = useState(isProjection ? 2 : 3);
+  const [precision, setPrecision] = useState("float");
+  const [error, setError] = useState(null);
+  useEffect(() => { dialog.current.showModal(); }, []);
+  const change = setter => event => { setError(null); setter(event.currentTarget.value); };
+  return html`
+    <dialog ref=${dialog} class="xmodel-dialog fastled-dialog" aria-labelledby="fastled-title"
+      onCancel=${event => { event.preventDefault(); onClose(); }}
+      onKeyDown=${event => { if (event.key === "Escape") { event.preventDefault(); onClose(); } }}>
+      <div class="xmodel-heading">
+        <div><span class="xmodel-eyebrow">EXPORT MODEL</span><h2 id="fastled-title">Export to FastLED</h2></div>
+        <button type="button" class="xmodel-close" aria-label="Close" onClick=${onClose}><${CloseIcon} /></button>
+      </div>
+      <p class="xmodel-intro">The export uses the current preview orientation. Cancel and rotate the model to change it.
+        Orientation has a major impact on 2D exports because depth is discarded.</p>
+      <div class="fastled-fields">
+        <label>Export type
+          <select value=${kind} onChange=${change(setKind)}>
+            <option value="screenmap">ScreenMap (2D visualization)</option>
+            <option value="coordinates">Raw coordinates (custom effects)</option>
+          </select>
+        </label>
+        ${kind === "screenmap" ? html`
+          <label>ScreenMap format
+            <select value=${format} onChange=${change(setFormat)}>
+              <option value="cpp">C++ (vec2f)</option>
+              <option value="json">JSON</option>
+            </select>
+          </label>
+          <p class="xmodel-note">ScreenMap describes a 2D projection for visualization; it does not make effects spatial.</p>
+        ` : html`
+          ${isProjection ? html`<p class="xmodel-note">Only 2D coordinates are available: depth was not reconstructed.</p>` : html`
+            <label>Dimensions
+              <select value=${String(dimensions)} onChange=${event => { setError(null); setDimensions(Number(event.currentTarget.value)); }}>
+                <option value="3">3D (x, y, z)</option>
+                <option value="2">2D (x, y)</option>
+              </select>
+            </label>`}
+          <label>Coordinate type
+            <select value=${precision} onChange=${change(setPrecision)}>
+              <option value="float">Float</option>
+              <option value="int8">Signed 8-bit integer (int8_t)</option>
+              <option value="uint8">Unsigned 8-bit integer (uint8_t)</option>
+            </select>
+          </label>
+          <div class="xmodel-explanation">
+            <strong>Precision vs. memory</strong>
+            <p>Floats preserve more detail and typically use 4 bytes per coordinate. 8-bit integers use 1 byte
+              per coordinate, but rounding can give nearby LEDs identical coordinates. Both retain every LED.</p>
+            <p>Signed values are centered at zero; unsigned values use 0–255. A shared scale preserves proportions.
+              Integer headers include conversion metadata; use wider types for arithmetic.</p>
+          </div>
+        `}
+      </div>
+      <p class="xmodel-note">One coordinate per LED in wiring order · Missing LEDs are estimated · 2D has no perspective</p>
+      ${error && html`<p class="xmodel-warning" role="alert">Cannot export this model: ${error}</p>`}
+      <div class="xmodel-actions">
+        <button type="button" class="xmodel-cancel" onClick=${onClose}>Close</button>
+        <button type="button" class="xmodel-download" onClick=${() => {
+          try {
+            const result = toFastled(raw, orientation, { kind, format, dimensions, precision });
+            download(result.name, result.text, result.type);
+            setError(null);
+          } catch (error) {
+            console.error("FastLED export failed:", error);
+            setError(error instanceof Error ? error.message : String(error));
+          }
+        }}><${DownloadIcon} /> Download file</button>
+      </div>
+    </dialog>`;
+}
+
 export function ModelScreen({ model: raw, onBack }) {
   const canvas = useRef(null), view = useRef(null);
   const [options, setOptions] = useState({ lines: true, labels: true, cameras: false });
@@ -123,6 +200,7 @@ export function ModelScreen({ model: raw, onBack }) {
     { label: "Export Pixelblaze Map", icon: html`<${DownloadIcon} />`, onSelect: () => download("pixelblaze-map.json", toPixelblaze(raw, view.current.getOrientation()), "application/json") },
     { label: "Export xLights Model", icon: html`<${DownloadIcon} />`, onSelect: () => setGridExport({ format: "xlights", orientation: view.current.getOrientation() }) },
     { label: "Export WLED Map", icon: html`<${DownloadIcon} />`, onSelect: () => setGridExport({ format: "wled", orientation: view.current.getOrientation() }) },
+    { label: "Export FastLED", icon: html`<${DownloadIcon} />`, onSelect: () => setGridExport({ format: "fastled", orientation: view.current.getOrientation() }) },
   ];
   return html`
     <div class="screen model">
@@ -136,6 +214,8 @@ export function ModelScreen({ model: raw, onBack }) {
           ? html`<div class="chip"><b>Approximate flat projection</b> · ${raw.points.length} of ${raw.count} shown · ${raw.decodedCount != null ? `${raw.decodedCount} decoded · ` : ""}single view; depth and perspective are not recovered</div>`
           : html`<div class="chip"><b>${raw.points.length}</b> of ${raw.count} reconstructed · ${raw.decodedCount != null ? `${raw.decodedCount} decoded · ` : ""}${raw.cameras.length} camera poses · ${(raw.medianError ?? raw.rms).toFixed(1)} px</div>`}
       </div>
-      ${gridExport && html`<${GridExportDialog} raw=${raw} orientation=${gridExport.orientation} format=${gridExport.format} onClose=${() => setGridExport(null)} />`}
+      ${gridExport && (gridExport.format === "fastled"
+        ? html`<${FastledDialog} raw=${raw} orientation=${gridExport.orientation} onClose=${() => setGridExport(null)} />`
+        : html`<${GridExportDialog} raw=${raw} orientation=${gridExport.orientation} format=${gridExport.format} onClose=${() => setGridExport(null)} />`)}
     </div>`;
 }

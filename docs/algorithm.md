@@ -859,6 +859,15 @@ zero-based physical LED indices and `-1` gaps. WLED firmware, available
 memory and matrix configuration impose additional limits; the budget is not
 a compatibility guarantee.
 
+FastLED ScreenMaps contain the rotated orthographic 2D projection with
+screen-oriented y (down), in JSON or `vec2f` form. Raw 2D coordinates instead
+use y up; 3D coordinates retain rotated x, depth and up. Raw arrays use floats,
+or a single uniform scale and offset to quantize all axes to signed or unsigned
+8-bit values. The exported step and offset recover approximate normalized
+coordinates. The scale includes extrapolated LEDs that lie beyond the original
+normalized radius, avoiding clipping. Quantization can merge positions but
+never removes LED entries.
+
 Useful language-independent structures:
 
 ```

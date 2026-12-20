@@ -203,10 +203,33 @@ Open the model's three-dot menu:
   `/edit` page and restart WLED. Check the matrix segment and 2D effects.
   The physical LED order must match the scanned indices. See
   [WLED mapping](https://kno.wled.ge/advanced/mapping/).
+- **Export FastLED** downloads one file at a time:
+  - **ScreenMap** offers C++ `vec2f` or JSON for FastLED's 2D visualization.
+    The C++ header includes an example of attaching the map with
+    `setScreenMap`. The JSON uses the named `mapper3d` map accepted by
+    `fl::ScreenMap::ParseJson` in FastLED versions that support that API.
+    ScreenMaps do not automatically make physical LED effects spatial.
+  - **Raw coordinates** offers 2D or 3D C++ arrays in LED index order for
+    custom effects; 3D is unavailable for a flat-only scan. Choose `float`,
+    `int8_t`, or `uint8_t`. A 32-bit float typically needs four bytes per
+    coordinate; integers need one byte but round positions and can give nearby
+    LEDs the same coordinates. Values remain separate per LED. The integer
+    headers provide `mapper3dStep` and `mapper3dOffset`: recover an approximate
+    normalized coordinate as `stored * mapper3dStep + mapper3dOffset`.
+    All axes share the same scale. Signed values use -127 to 127 and keep zero;
+    unsigned values use 0 to 255 and may round zero to a nearby value.
+    Integer arithmetic may require wider types, and RAM versus flash storage
+    depends on the controller and toolchain.
+
+  Both use the current preview rotation. ScreenMap and 2D coordinates discard
+  rotated depth without perspective; the viewing angle can therefore have a
+  large effect. For ScreenMap, `x` points right and `y` down to match the
+  visualizer. For raw 2D coordinates `x` points right and `y` up; in 3D
+  `x` points right, `y` is depth and `z` points up.
 - **Export JSON** downloads the full model data, including the reconstructed
   points and camera information, rather than a filled-in coordinate list.
 
-The Pixelblaze, Hyperion, xLights and WLED exports provide one position per configured LED.
+The Pixelblaze, Hyperion, xLights, WLED and FastLED exports provide one position per configured LED.
 Missing positions are estimated by interpolation along LED index, or
 extrapolated at the ends; they are not measured positions and can be
 misleading on irregular shapes. The model JSON retains only reconstructed

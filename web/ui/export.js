@@ -56,6 +56,96 @@ export function toPixelblaze(raw, orientation = { yaw: 0, pitch: 0 }) {
   return `${JSON.stringify(positions, null, 2)}\n`;
 }
 
+const cppFloat = value => {
+  const text = String(Object.is(value, -0) ? 0 : value);
+  return `${/[.eE]/.test(text) ? text : `${text}.0`}f`;
+};
+
+/** Export one FastLED ScreenMap or LED-indexed coordinate array. */
+export function toFastled(raw, orientation = { yaw: 0, pitch: 0 },
+  { kind = "screenmap", format = "cpp", dimensions = 3, precision = "float" } = {}) {
+  if (!["screenmap", "coordinates"].includes(kind) ||
+      (kind === "screenmap" && !["cpp", "json"].includes(format)) ||
+      (kind === "coordinates" && (![2, 3].includes(dimensions) || !["float", "int8", "uint8"].includes(precision)))) {
+    throw new Error("Invalid FastLED export options");
+  }
+  if (kind === "coordinates" && dimensions === 3 && raw.kind === "projection") {
+    throw new Error("3D coordinates are unavailable for a flat projection");
+  }
+  const is2d = kind === "screenmap" || dimensions === 2;
+  const positions = ledPositions(raw).map(position => {
+    const [x, depth, up] = orient3d(position, orientation);
+    return kind === "screenmap" ? [x, -up] : is2d ? [x, up] : [x, depth, up];
+  });
+  if (!positions.every(position => position.every(Number.isFinite))) {
+    throw new Error("Cannot export non-finite LED positions");
+  }
+
+  if (kind === "screenmap" && format === "json") {
+    const map = { x: positions.map(p => p[0]), y: positions.map(p => p[1]) };
+    return { name: "fastled-screenmap.json", type: "application/json",
+      text: `${JSON.stringify({ map: { mapper3d: map } }, null, 2)}\n` };
+  }
+
+  const preamble = [
+    "#pragma once",
+    "",
+    "// One position per physical LED index; missing positions are estimated.",
+    `// Rotated preview coordinates: x right, ${kind === "screenmap" ? "y down; depth discarded." :
+      is2d ? "y up; depth discarded." : "y depth, z up."}`,
+    "// Coordinates are normalized, not physical measurements.",
+  ];
+  if (kind === "screenmap") {
+    const rows = positions.map(point => `  {${point.map(cppFloat).join(", ")}},`);
+    return { name: "fastled-screenmap.h", type: "text/plain", text: [
+      ...preamble,
+      "#include <FastLED.h>",
+      "#include <fl/math/geometry.h>",
+      "#include <fl/math/screenmap.h>",
+      "",
+      "static const fl::vec2f mapper3dScreenPositions[] = {",
+      ...rows,
+      "};",
+      "",
+      "// In setup(), attach the map to your LED controller:",
+      "// FastLED.addLeds<CHIPSET, DATA_PIN, COLOR_ORDER>(leds, NUM_LEDS)",
+      "//   .setScreenMap(fl::ScreenMap(mapper3dScreenPositions));",
+      "",
+    ].join("\n") };
+  }
+
+  const bound = positions.reduce((largest, position) =>
+    position.reduce((max, value) => Math.max(max, Math.abs(value)), largest), 1);
+  const step = precision === "int8" ? bound / 127 : precision === "uint8" ? 2 * bound / 255 : 1;
+  const offset = precision === "uint8" ? -bound : 0;
+  const rows = positions.map(point => `  {${point.map(value => precision === "float"
+    ? cppFloat(value) : Math.round((value - offset) / step)).join(", ")}},`);
+  const type = { float: "float", int8: "int8_t", uint8: "uint8_t" }[precision];
+  const fields = is2d ? "x, y" : "x, y, z";
+  const scaling = precision === "float" ? [] : [
+    "// Approximate normalized coordinate = stored value * mapper3dStep + mapper3dOffset.",
+    "// Use wider integer types for arithmetic on 8-bit coordinates.",
+    `static const float mapper3dStep = ${cppFloat(step)};`,
+    `static const float mapper3dOffset = ${cppFloat(offset)};`,
+    "",
+  ];
+  return { name: `fastled-coordinates-${dimensions}d-${precision}.h`, type: "text/plain", text: [
+    ...preamble,
+    "#include <stddef.h>",
+    "#include <stdint.h>",
+    "",
+    `struct Mapper3dPosition { ${type} ${fields}; };`,
+    ...scaling,
+    "static const Mapper3dPosition mapper3dPositions[] = {",
+    ...rows,
+    "};",
+    "static const size_t mapper3dCount = sizeof(mapper3dPositions) / sizeof(mapper3dPositions[0]);",
+    "",
+    "// Example: use mapper3dPositions[i] to choose the color of leds[i].",
+    "",
+  ].join("\n") };
+}
+
 const XLIGHTS_MAX_CELLS = 1_000_000;
 const XLIGHTS_MAX_AXIS = 1000;
 const XLIGHTS_ERROR_FRACTION = 0.25;
