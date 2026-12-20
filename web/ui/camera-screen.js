@@ -452,7 +452,7 @@ export function CameraScreen({ job, onRecord, onStop, onFile, onImport, onCancel
             <div class="top-right">
               <${KebabMenu} items=${[
                 { label: "Upload video…", icon: html`<${UploadIcon} />`, onSelect: () => picker.current.click() },
-                { label: "Import JSON…", icon: html`<${UploadIcon} />`, onSelect: () => modelPicker.current.click() },
+                { label: "Import earlier scan…", icon: html`<${UploadIcon} />`, onSelect: () => modelPicker.current.click() },
               ]} />
             </div>`}
         </div>`}
@@ -472,7 +472,7 @@ export function CameraScreen({ job, onRecord, onStop, onFile, onImport, onCancel
               <${UploadIcon} />
               <span>Upload video</span>
             </button>
-            <button type="button" class="text-button import-link" onClick=${() => modelPicker.current.click()}>Import a model JSON</button>
+            <button type="button" class="text-button import-link" onClick=${() => modelPicker.current.click()}>Import an earlier scan</button>
           </main>`
         : replaying
           ? html`
