@@ -31,6 +31,7 @@ function GridExportDialog({ raw, orientation, format, onClose }) {
     <dialog ref=${dialog} class="xmodel-dialog" aria-labelledby="xmodel-title"
       onCancel=${event => { event.preventDefault(); onClose(); }}
       onKeyDown=${event => { if (event.key === "Escape") { event.preventDefault(); onClose(); } }}>
+      <div class="xmodel-body">
       <div class="xmodel-heading">
         <div><span class="xmodel-eyebrow">EXPORT MODEL</span><h2 id="xmodel-title">Export to ${target}</h2></div>
         <button type="button" class="xmodel-close" aria-label="Close" onClick=${onClose}><${CloseIcon} /></button>
@@ -87,6 +88,7 @@ function GridExportDialog({ raw, orientation, format, onClose }) {
               dimensions. Upload ledmap.json via /edit, restart WLED, and check the matrix segment and 2D effects.</p>
           ` : html`<p class="xmodel-note">Up to 1,000,000 cells · xLights 2024.13 or newer · Missing LEDs are estimated</p>`}
         `}
+      </div>
       <div class="xmodel-actions">
         <button type="button" class="xmodel-cancel" onClick=${onClose}>Cancel</button>
         <button type="button" class="xmodel-download" disabled=${!result} onClick=${() => {
@@ -113,6 +115,7 @@ function FastledDialog({ raw, orientation, onClose }) {
     <dialog ref=${dialog} class="xmodel-dialog fastled-dialog" aria-labelledby="fastled-title"
       onCancel=${event => { event.preventDefault(); onClose(); }}
       onKeyDown=${event => { if (event.key === "Escape") { event.preventDefault(); onClose(); } }}>
+      <div class="xmodel-body">
       <div class="xmodel-heading">
         <div><span class="xmodel-eyebrow">EXPORT MODEL</span><h2 id="fastled-title">Export to FastLED</h2></div>
         <button type="button" class="xmodel-close" aria-label="Close" onClick=${onClose}><${CloseIcon} /></button>
@@ -160,6 +163,7 @@ function FastledDialog({ raw, orientation, onClose }) {
       </div>
       <p class="xmodel-note">One coordinate per LED in wiring order · Missing LEDs are estimated · 2D has no perspective</p>
       ${error && html`<p class="xmodel-warning" role="alert">Cannot export this model: ${error}</p>`}
+      </div>
       <div class="xmodel-actions">
         <button type="button" class="xmodel-cancel" onClick=${onClose}>Close</button>
         <button type="button" class="xmodel-download" onClick=${() => {

@@ -105,10 +105,12 @@ button { font: inherit; color: inherit; }
         font-size: 13px; color: var(--muted); }
 .chip b { color: var(--text); }
 
-.xmodel-dialog { width: min(840px, calc(100% - 32px)); max-height: min(720px, calc(100% - 32px)); padding: 28px;
+.xmodel-dialog { width: min(840px, calc(100% - 32px)); max-height: min(720px, calc(100% - 32px)); padding: 0;
                  border: 1px solid rgba(255, 255, 255, 0.12); border-radius: 22px; background: #1c1d28; color: var(--text);
-                 box-shadow: 0 24px 80px rgba(0, 0, 0, 0.65); overflow-y: auto; }
+                 box-shadow: 0 24px 80px rgba(0, 0, 0, 0.65); overflow: hidden; }
+.xmodel-dialog[open] { display: flex; flex-direction: column; }
 .xmodel-dialog::backdrop { background: rgba(0, 0, 0, 0.7); backdrop-filter: blur(7px); }
+.xmodel-body { min-height: 0; overflow-y: auto; padding: 28px 28px 0; }
 .xmodel-heading { display: flex; justify-content: space-between; align-items: flex-start; gap: 20px; }
 .xmodel-heading h2 { margin: 4px 0 0; font-size: 24px; letter-spacing: -0.03em; }
 .xmodel-eyebrow { color: #b7aaff; font-size: 11px; font-weight: 700; letter-spacing: 0.12em; }
@@ -137,7 +139,7 @@ button { font: inherit; color: inherit; }
 .xmodel-explanation p, .xmodel-note { margin: 7px 0 0; color: #b7b8c5; font-size: 12px; line-height: 1.5; }
 .xmodel-warning { padding: 11px 14px; border-radius: 10px; background: rgba(190, 132, 32, 0.16); color: #ffdb91; font-size: 13px; }
 .xmodel-note { margin-top: 14px; }
-.xmodel-actions { display: flex; justify-content: flex-end; gap: 10px; margin-top: 22px; }
+.xmodel-actions { display: flex; flex: none; justify-content: flex-end; gap: 10px; padding: 22px 28px 28px; }
 .xmodel-cancel, .xmodel-download { min-height: 42px; padding: 0 16px; border: 0; border-radius: 11px; font-weight: 600; cursor: pointer; }
 .xmodel-cancel { background: rgba(255, 255, 255, 0.08); }
 .xmodel-download { display: flex; align-items: center; gap: 7px; background: #c4b4ff; color: #211b36; }
@@ -150,7 +152,8 @@ button { font: inherit; color: inherit; }
                          border-radius: 10px; background: #30313f; color: var(--text); font: inherit; }
 .fastled-fields .xmodel-note, .fastled-fields .xmodel-explanation { margin-top: 0; }
 @media (max-width: 600px) {
-  .xmodel-dialog { padding: 20px; }
+  .xmodel-body { padding: 20px 20px 0; }
+  .xmodel-actions { padding: 22px 20px 20px; }
   .xmodel-heading h2 { font-size: 21px; }
   .xmodel-scroll-hint { display: block; }
   .xmodel-actions { flex-wrap: wrap; }
