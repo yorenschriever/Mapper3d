@@ -122,7 +122,9 @@ rm ~/Library/LaunchAgents/com.mapper3d.server.plist
 ```
 
 1. **Camera:** tap record to start scanning and again to stop. The menu also
-   offers **Upload video**; the video replays while its frames are analyzed.
+   offers **Upload video** and **Import JSON** to reopen a full model exported
+   by Mapper3D. Both are also available when the camera is unavailable; uploaded
+   video replays while its frames are analyzed.
 2. **Processing:** decoding and reconstruction run off the UI thread. The
    displayed percentage is an approximate, workload-weighted estimate based on
    two sample recordings; it can vary with the device and scene.

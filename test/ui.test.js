@@ -4,6 +4,35 @@ import { errorSummary } from "../web/ui/error-notice.js";
 import { ProcessingScreen } from "../web/ui/processing-screen.js";
 import { createModelView, prepareModel } from "../web/ui/model-view.js";
 import { createExposureControls, ExposureControl, openRearCamera } from "../web/ui/camera-screen.js";
+import { parseModelJson } from "../web/ui/import.js";
+import { modelToJson } from "../web/reconstruct.js";
+import { readFile } from "node:fs/promises";
+
+test("imports full exported 3D and flat models without changing their data", async () => {
+  const model = JSON.parse(await readFile(new URL("../web/model.json", import.meta.url), "utf8"));
+  const projection = modelToJson({
+    kind: "projection", points: new Map([[0, [1, 2, 0]]]), cameras: [],
+    focal: 100, rms: null, medianError: null,
+  }, { count: 2, width: 640, height: 480, decodedCount: 1 });
+  for (const raw of [model, projection]) {
+    const imported = parseModelJson(JSON.stringify(raw));
+    assert.deepEqual(imported, raw);
+    assert.equal(prepareModel(imported).lights.length, raw.points.length);
+  }
+});
+
+test("rejects malformed or incompatible model JSON", () => {
+  const model = { count: 2, rms: 1, points: [{ index: 0, x: 1, y: 2, z: 3 }], cameras: [] };
+  assert.throws(() => parseModelJson("{"));
+  for (const invalid of [
+    [], {}, { ...model, points: [] }, { ...model, points: [{ ...model.points[0], z: null }] },
+    { ...model, points: [model.points[0], model.points[0]] },
+    { ...model, points: [{ ...model.points[0], index: 2 }] },
+    { ...model, cameras: [{ r: [0, 0], t: [0, 0, 0] }] },
+    { ...model, rms: null },
+  ]) assert.throws(() => parseModelJson(JSON.stringify(invalid)));
+  assert.match(errorSummary({ name: "ImportError" }), /valid Mapper3D Export JSON/);
+});
 
 test("the browser selects the rear camera before resolution and frame-rate preferences are applied", async () => {
   const calls = [];

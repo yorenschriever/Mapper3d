@@ -5,6 +5,7 @@ import { CameraScreen } from "./camera-screen.js";
 import { ModelScreen } from "./model-screen.js";
 import { ProcessingScreen } from "./processing-screen.js";
 import { ErrorNotice } from "./error-notice.js";
+import { parseModelJson } from "./import.js";
 
 /** Holds the replay canvas of a file scan until the camera screen has a place for it. */
 function previewHolder() {
@@ -21,6 +22,7 @@ function App() {
   const [model, setModel] = useState(null);
   const [error, setError] = useState(null);
   const running = useRef(null), wakeLock = useRef(null);   // {stop, cancel}: controllers of the running scan
+  const importId = useRef(0);
 
   // A page killed during a scan (usually out of memory) leaves a trace behind.
   useEffect(() => { const crash = describePreviousCrash(); if (crash) setError({ message: crash, details: crash }); }, []);
@@ -33,6 +35,7 @@ function App() {
 
   async function run(source, kind) {
     if (running.current) return;
+    importId.current++;
     const mine = running.current = { stop: new AbortController(), cancel: new AbortController() };
     const preview = previewHolder();
     setError(null);
@@ -62,6 +65,21 @@ function App() {
     }
   }
 
+  async function importModel(file) {
+    const id = ++importId.current;
+    setError(null);
+    try {
+      const imported = parseModelJson(await file.text());
+      if (id !== importId.current) return;
+      setModel(imported);
+      setScreen("model");
+    } catch (error) {
+      if (id !== importId.current) return;
+      console.error("Model import failed:", error);
+      setError({ name: "ImportError", message: error.message, details: error.stack ?? String(error) });
+    }
+  }
+
   const stop = () => { setScreen("processing"); running.current?.stop.abort(); };
   const cancel = () => {
     running.current?.cancel.abort();
@@ -74,7 +92,7 @@ function App() {
   return html`
     <${Screen} screen=${screen}>
       ${screen === "camera" && html`<${CameraScreen} job=${job} onRecord=${stream => run({ stream }, "live")} onStop=${stop}
-        onFile=${file => run({ file }, "file")} onCancel=${cancel} onCameraError=${e => setError(current => current ?? e)} />`}
+        onFile=${file => run({ file }, "file")} onImport=${importModel} onCancel=${cancel} onCameraError=${e => setError(current => current ?? e)} />`}
       ${screen === "processing" && html`<${ProcessingScreen} status=${job?.progress?.status}
         fraction=${job?.progress?.phase === "solve" ? job.progress.fraction : undefined} onCancel=${cancel} />`}
       ${screen === "model" && html`<${ModelScreen} model=${model} onBack=${() => { setModel(null); setScreen("camera"); }} />`}

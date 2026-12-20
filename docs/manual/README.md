@@ -159,13 +159,15 @@ example, not a guarantee of coverage or accuracy.
 
 Open the model's three-dot menu:
 
+- **Export JSON** downloads the full model data, including the reconstructed
+  points and camera information, rather than a filled-in coordinate list. This is the richest data format. These files can be opened by the mapper again to view the model again and run new exports.
+- **Export Hyperion** downloads `mapper3d.hpp` with a C++ `PixelMap3d`
+  initializer when positions were reconstructed in 3D, or a 2D `PixelMap`
+  initializer with only `x` and `y` when only a flat projection was recovered.
 - **Export Pixelblaze Map** downloads a JSON array of `[x, y, z]` positions in
   LED index order. This is also a convenient format to adapt for your own
   software. See the [Pixelblaze mapping documentation](https://github.com/simap/pixelblaze/blob/master/README.mapper.md)
   for using a map in Pixelblaze.
-- **Export Hyperion** downloads `mapper3d.hpp` with a C++ `PixelMap3d`
-  initializer when positions were reconstructed in 3D, or a 2D `PixelMap`
-  initializer with only `x` and `y` when only a flat projection was recovered.
 - **Export xLights Model** downloads a compressed custom `.xmodel` for
   xLights 2024.13 or newer. In xLights, create a custom model and import the
   file. Choose low, medium or high resolution in the export panel; Mapper3D
@@ -226,8 +228,7 @@ Open the model's three-dot menu:
   large effect. For ScreenMap, `x` points right and `y` down to match the
   visualizer. For raw 2D coordinates `x` points right and `y` up; in 3D
   `x` points right, `y` is depth and `z` points up.
-- **Export JSON** downloads the full model data, including the reconstructed
-  points and camera information, rather than a filled-in coordinate list.
+
 
 The Pixelblaze, Hyperion, xLights, WLED and FastLED exports provide one position per configured LED.
 Missing positions are estimated by interpolation along LED index, or

@@ -379,11 +379,11 @@ export function LiveGuidance({ live, fastMotion, motion }) {
  * Fullscreen camera with a record button. While a file is analyzed instead, the replay of the video
  * takes the place of the camera (`replay` is the element the scan puts the video in).
  */
-export function CameraScreen({ job, onRecord, onStop, onFile, onCancel, onCameraError }) {
+export function CameraScreen({ job, onRecord, onStop, onFile, onImport, onCancel, onCameraError }) {
   const replaying = job?.kind === "file";
   const { stream, error, devices, selectedId, select, warning } = useCamera(!replaying);
   const exposure = useExposure(stream, onCameraError);
-  const video = useRef(null), replay = useRef(null), picker = useRef(null);
+  const video = useRef(null), replay = useRef(null), picker = useRef(null), modelPicker = useRef(null);
   const [elapsed, setElapsed] = useState(0);
   const [motion, setMotion] = useState("off");
   const [fastMotion, setFastMotion] = useState(false);
@@ -450,12 +450,17 @@ export function CameraScreen({ job, onRecord, onStop, onFile, onCancel, onCamera
           <div class="timer ${recording ? "visible" : ""}"><span class="dot"></span>${clock(elapsed)}</div>
           ${!job && html`
             <div class="top-right">
-              <${KebabMenu} items=${[{ label: "Upload video…", icon: html`<${UploadIcon} />`, onSelect: () => picker.current.click() }]} />
+              <${KebabMenu} items=${[
+                { label: "Upload video…", icon: html`<${UploadIcon} />`, onSelect: () => picker.current.click() },
+                { label: "Import JSON…", icon: html`<${UploadIcon} />`, onSelect: () => modelPicker.current.click() },
+              ]} />
             </div>`}
         </div>`}
 
       <input type="file" accept="video/*" hidden ref=${picker}
         onChange=${e => { const file = e.target.files[0]; e.target.value = ""; if (file) onFile(file); }} />
+      <input type="file" accept=".json,application/json" hidden ref=${modelPicker}
+        onChange=${e => { const file = e.target.files[0]; e.target.value = ""; if (file) onImport(file); }} />
 
       ${cameraFallback
         ? html`
@@ -467,6 +472,7 @@ export function CameraScreen({ job, onRecord, onStop, onFile, onCancel, onCamera
               <${UploadIcon} />
               <span>Upload video</span>
             </button>
+            <button type="button" class="text-button import-link" onClick=${() => modelPicker.current.click()}>Import a model JSON</button>
           </main>`
         : replaying
           ? html`

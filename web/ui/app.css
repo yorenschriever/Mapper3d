@@ -182,4 +182,5 @@ button { font: inherit; color: inherit; }
                  background: #fff; color: #111115; font-weight: 700; cursor: pointer; box-shadow: 0 10px 30px rgba(0, 0, 0, 0.28); transition: transform 0.12s, background 0.12s; }
 .upload-button:hover { background: #f2f2f5; }
 .upload-button:active { transform: scale(0.96); }
+.import-link { text-decoration: underline; }
 

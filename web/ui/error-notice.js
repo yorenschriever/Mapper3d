@@ -2,6 +2,7 @@ import { html, useState } from "../vendor/preact.js";
 import { CloseIcon, CopyIcon } from "./widgets.js";
 
 export function errorSummary({ message = "", name = "" }) {
+  if (name === "ImportError") return "Could not import this model. Choose a valid Mapper3D Export JSON file.";
   if (/previous scan stopped unexpectedly/i.test(message)) {
     return "The previous scan stopped unexpectedly. The browser may have run out of memory or the page may have been closed.";
   }
@@ -40,7 +41,7 @@ export function ErrorNotice({ error, onDismiss }) {
   };
   return html`
     <div class="toast" role="alert">
-      <div class="error-heading"><strong>Scan problem</strong><button type="button" class="error-dismiss" aria-label="Dismiss" onClick=${onDismiss}><${CloseIcon} /></button></div>
+      <div class="error-heading"><strong>${error.name === "ImportError" ? "Import problem" : "Scan problem"}</strong><button type="button" class="error-dismiss" aria-label="Dismiss" onClick=${onDismiss}><${CloseIcon} /></button></div>
       <p>${errorSummary(error)}</p>
       <details>
         <summary>Details</summary>
